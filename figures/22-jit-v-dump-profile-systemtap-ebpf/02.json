@@ -1,0 +1,50 @@
+{
+  "type": "log_tape",
+  "title": "编译器事件驱动四层视图与回调开销剖面",
+  "subtitle": "jit.v 仅订阅 trace 生命周期，jit.dump 叠加 record 与 texit 展开字节码、SSA IR、快照与汇编",
+  "badge": "VMEvent 视图层次",
+  "width": 1310,
+  "panels": [
+    {
+      "label": "阶段 A：jit.v 轻量生命周期流（仅挂接 trace 事件，适合短时灰度排查 Abort）",
+      "replicas": [
+        {
+          "label": "trace 事件流",
+          "role": "src/jit/v.lua",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": "start", "cmd": "Root #1 foo.lua:10", "state": "committed"},
+            {"idx": 2, "term": "stop", "cmd": "[TRACE 1 ... loop]", "state": "committed"},
+            {"idx": 3, "term": "side", "cmd": "[TRACE 2 (1/3) ->1]", "state": "committed"},
+            {"idx": 4, "term": "abort", "cmd": "NYI: bytecode FNEW", "state": "conflict"},
+            {"idx": 5, "term": "flush", "cmd": "[TRACE flush]", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "每条 Trace 仅在 start/stop/abort 触发 2 次回调；fmterr 按 6 字节步长解码 vmdef.bcnames"
+    },
+    {
+      "label": "阶段 B：jit.dump 全量四层转储（+tbisrmXa 挂接 trace + record + texit）",
+      "replicas": [
+        {
+          "label": "四层转储流水线",
+          "role": "src/jit/dump.lua",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": "层1 b", "cmd": "BC + (file:line)", "state": "committed"},
+            {"idx": 2, "term": "层2 i/r", "cmd": "SSA IR + {sink", "state": "committed"},
+            {"idx": 3, "term": "层3 s", "cmd": "SNAP #n 槽位图", "state": "committed"},
+            {"idx": 4, "term": "层4 m", "cmd": "反汇编 ->LOOP:", "state": "committed"},
+            {"idx": 5, "term": "高危 x/X", "cmd": "32 寄存器 + flush", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "单 Worker 5,000 req/s × 4 次侧出 = 20,000 次 TEXIT/s：+x 占 16.0% 单核，+X 占 36.0% 单核与 6.10 MiB/s 刷新（calc/22.py）"
+    }
+  ],
+  "note": "来源：LuaJIT src/jit/v.lua、src/jit/dump.lua、openresty/luajit2 src/jit/dump.lua:607 与 calc/22.py。"
+}

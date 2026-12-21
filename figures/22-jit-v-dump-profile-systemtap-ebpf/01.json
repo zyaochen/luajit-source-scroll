@@ -1,0 +1,55 @@
+{
+  "type": "evolution_chain",
+  "title": "LuaJIT 线上可观测性四代工具链演进路线",
+  "subtitle": "从进程内编译器事件与信号采样，走向进程外 DWARF/eBPF 混合栈火焰图与官方观测 ABI",
+  "badge": "LJT-22 全景演进",
+  "width": 1280,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "第 1 代 · 进程内事件",
+      "title": "jit.v 与 jit.dump 编译透视",
+      "problem": "Trace 录制、中止与机器码全在运行时生成，静态源码看不出是否被 JIT",
+      "breakthrough": "挂接 lj_vmevent 五类事件输出 BC、SSA IR、快照与反汇编四层视图",
+      "new_pain": "每步回调同步刷新 I/O，+X 模式在 20,000 次侧出下可烧掉 36% 单核",
+      "tone": "amber"
+    },
+    {
+      "era": "第 2 代 · 信号采样",
+      "title": "lj_profile 与 jit.p 统计剖析",
+      "problem": "需要低开销定位线上 CPU 热点，且禁止在信号处理函数中直接回溯栈",
+      "breakthrough": "SIGPROF 仅置 HOOK_PROFILE，在解释器跳表与 IR_PROF 安全点按五桶折叠",
+      "new_pain": "ITIMER_PROF 仅计 On-CPU，Cosocket 与 shdict 锁阻塞 98% 时间完全不可见",
+      "tone": "blue"
+    },
+    {
+      "era": "第 3 代 · 进程外验尸",
+      "title": "SystemTap 与 GDB 离线分析",
+      "problem": "原生 perf 见 JIT 代码全是 [unknown]，且需同时捕捉 On-CPU 与 Off-CPU 栈",
+      "breakthrough": "借 -g 符号外读 vmstate、jit_base 与 startpt 还原混合火焰图与 Core 验尸",
+      "new_pain": "强耦合结构体字段，GC64 切 ptr64 与 strmask 改名令 stapxx 两度断层",
+      "tone": "teal"
+    },
+    {
+      "era": "第 4 代 · 内核与标准 ABI",
+      "title": "eBPF、XRay 与官方观测接口",
+      "problem": "SystemTap 编译依赖内核头文件且难跨多版本维护，生产需要零侵入常驻观测",
+      "breakthrough": "eBPF uprobe/offcputime 与 XRay 实现无重启混合剖析，#1457 提案稳定 ABI",
+      "new_pain": "通用 eBPF 受验证器指令预算限 15 层 Lua 栈，深栈仍需专用引擎协同",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "进程内工具看清 IR 与 Guard 细节，进程外工具看清混合栈与 Off-CPU 阻塞，二者互补而非替代",
+      "tone": "slate"
+    },
+    {
+      "title": "全书收口",
+      "text": "按 CPU 100%、P99 毛刺、RSS 爬升、502 阻塞、Core Dump 五类症候直连 LJT-01 至 LJT-21 根因",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6、openresty/luajit2 v2.1-20261117、stapxx、nginx-lua-ebpf-toolkit 与 calc/22.py。"
+}

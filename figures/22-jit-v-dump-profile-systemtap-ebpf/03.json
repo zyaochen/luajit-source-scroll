@@ -1,0 +1,32 @@
+{
+  "type": "state_machine",
+  "title": "VMEvent 事件派发与独立线程隔离状态机",
+  "subtitle": "热路径先查 1 字节 vmevmask 位图，命中后切入 vmthread(g) 隔离栈执行回调并封锁递归重入",
+  "badge": "lj_vmevent 隔离机制",
+  "width": 1240,
+  "row_height": 150,
+  "states": [
+    {"id": "idle", "label": "热路径事件点", "sub": "BC / TRACE / RECORD / TEXIT / ERRFIN", "row": 0, "col": 0, "tone": "slate", "icon": "bolt"},
+    {"id": "prep", "label": "查 _VMEVENTS 注册表", "sub": "lj_vmevent_prepare(vmthread)", "row": 0, "col": 1, "tone": "blue", "icon": "server"},
+    {"id": "call", "label": "独立 vmthread 执行", "sub": "vmevmask=0 + hook_vmevent", "row": 0, "col": 2, "tone": "teal", "icon": "crown"},
+    {"id": "cache0", "label": "无处理函数快路径", "sub": "清 vmevmask 对应位，后续零开销", "row": 1, "col": 0, "tone": "green"},
+    {"id": "err", "label": "回调异常兜底", "sub": "写 stderr 后继续恢复原状态", "row": 1, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "restore", "label": "恢复现场与掩码", "sub": "恢复 cur_L、J->L 与 oldmask", "row": 1, "col": 2, "tone": "green"}
+  ],
+  "transitions": [
+    {"from": "idle", "to": "prep", "label": "vmevmask 位命中", "tone": "blue"},
+    {"from": "prep", "to": "cache0", "label": "未注册回调", "tone": "green"},
+    {"from": "prep", "to": "call", "label": "压入回调与参数", "tone": "teal"},
+    {"from": "call", "to": "err", "label": "lj_vm_pcall != 0", "tone": "red", "dashed": true},
+    {"from": "call", "to": "restore", "label": "正常返回", "tone": "green"},
+    {"from": "err", "to": "restore", "label": "不中断主流程", "tone": "amber"},
+    {"from": "restore", "to": "idle", "label": "切回业务协程 L", "tone": "slate", "curve": 0.25}
+  ],
+  "guards_title": "防重入与栈安全不变量（LuaJIT b82d612fe6）",
+  "guards": [
+    "2025 年 commit 5c647754a6（修复 #1403）新增 global_State.vmthref，避免在业务协程栈满时触发 lj_vmevent_prepare 栈溢出",
+    "lj_vmevent_call 进入时清零 vmevmask 并置 HOOK_ACTIVE|HOOK_VMEVENT，阻止回调自身被录制、Stitch 或再次触发事件",
+    "若回调内部调用 jit.attach 改写过事件表，vmevmask 保持 VMEVENT_NOCACHE (255)，退出时不覆盖为旧掩码"
+  ],
+  "note": "来源：LuaJIT src/lj_vmevent.h:12-57、src/lj_vmevent.c:19-62 与 LuaJIT/LuaJIT#1403 修复提交 5c647754a6。"
+}

@@ -1,0 +1,29 @@
+{
+  "type": "decision_tree",
+  "title": "生产五大故障症候到全书子系统首诊决策树",
+  "subtitle": "从线上可观测现象出发，选对第一条低开销诊断命令并精准映射回 LJT-01 至 LJT-21 底层机制",
+  "badge": "全书排障决策树",
+  "width": 1300,
+  "nodes": [
+    {"id": "q_root", "kind": "question", "label": "线上异常的核心可观测特征是什么？", "detail": "先用 top / 请求日志 / dmesg 区分算力、延迟、内存、阻塞或崩溃", "tone": "blue"},
+    {"id": "q_cpu", "kind": "question", "label": "Worker CPU 跑满或 P99 伴随高 On-CPU？", "detail": "先抓 60 s On-CPU 火焰图 + jit.p -jp=vl 五桶分布", "tone": "blue"},
+    {"id": "r_jit", "kind": "recommend", "label": "I/J 高：灰度 jit.v 查 NYI / MCode 刷新", "detail": "落点：Trace Abort、Blacklist 与配额（LJT-08/11/12/20/21）", "tone": "green"},
+    {"id": "r_cgc", "kind": "recommend", "label": "C/G/N 高：展 C 栈与分配热点", "detail": "落点：PCRE2 ReDoS、HashDoS、临时表与 GC（LJT-02/03/13/20）", "tone": "green"},
+    {"id": "q_wait", "kind": "question", "label": "CPU 未满却 P99 飙升或大面积 502/超时？", "detail": "转抓 30 s Off-CPU 火焰图（offcputime / sample-bt-off-cpu）", "tone": "blue"},
+    {"id": "r_off", "kind": "recommend", "label": "查 shdict 锁争用、Cosocket 保活与同步阻塞", "detail": "落点：epoll 阻塞、setkeepalive 与 shmtx（LJT-17/18/19）", "tone": "teal"},
+    {"id": "q_mem", "kind": "question", "label": "RSS 慢爬/OOM 还是 Worker 触发 SIGSEGV？", "detail": "区分内存增长与核心转储两类硬故障", "tone": "amber"},
+    {"id": "r_rss", "kind": "recommend", "label": "RSS/OOM：lgcstat + lgcpath 分清堆内外", "detail": "落点：非 GC64 2 GiB、lj_alloc 空段、FFI/slab（LJT-01/14/15/19）", "tone": "amber"},
+    {"id": "r_core", "kind": "recommend", "label": "Core Dump：gdb 跑 lvmst + lbt + ltracelogs", "detail": "落点：JIT 侧出、FFI ABI、异常帧与写屏障（LJT-04/07/10/13/16）", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q_root", "to": "q_cpu", "label": "高 CPU / 算力瓶颈", "tone": "blue"},
+    {"from": "q_root", "to": "q_wait", "label": "低 CPU + 尾延迟/502", "tone": "teal"},
+    {"from": "q_root", "to": "q_mem", "label": "内存泄漏或进程崩溃", "tone": "amber"},
+    {"from": "q_cpu", "to": "r_jit", "label": "I 或 J 占比 > 15%", "tone": "green"},
+    {"from": "q_cpu", "to": "r_cgc", "label": "C / G / N 主导", "tone": "green"},
+    {"from": "q_wait", "to": "r_off", "label": "命中 futex / epoll", "tone": "teal"},
+    {"from": "q_mem", "to": "r_rss", "label": "RSS 爬升 / OOM", "tone": "amber"},
+    {"from": "q_mem", "to": "r_core", "label": "SIGSEGV / Core", "tone": "red"}
+  ],
+  "note": "来源：全书 LJT-01 至 LJT-22 源码机制与 OpenResty 生产排障路径收口。"
+}

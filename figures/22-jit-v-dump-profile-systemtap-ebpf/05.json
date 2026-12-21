@@ -1,0 +1,85 @@
+{
+  "type": "matrix_diff",
+  "title": "采样剖析器五大 VM 状态桶与盲区对照",
+  "subtitle": "global_State.vmstate 七个内部枚举压缩为五类字符桶，可精准拆分 CPU 归因却看不见 Off-CPU 等待",
+  "badge": "VM 状态与盲区",
+  "width": 1310,
+  "name_col_title": "状态桶 / 维度",
+  "name_col_width": 195,
+  "columns": ["内部 vmstate 取值", "典型线上含义", "高占比对应根因", "首诊动作与关联卷"],
+  "rows": [
+    {
+      "name": "N · Compiled",
+      "subtitle": "原生 JIT 机器码",
+      "badge": "理想主态",
+      "tone": "green",
+      "cells": [
+        "vmstate >= 0（即当前 Trace 编号）",
+        "正在执行编译后的 MCode 循环与内联热路径",
+        "算法复杂度高、不必要字符串拷贝或表扩容",
+        "用 -jp=l 定位热点行，核查 LJT-02/03/09/10"
+      ]
+    },
+    {
+      "name": "I · Interpreted",
+      "subtitle": "汇编解释器执行",
+      "badge": "JIT 失血警报",
+      "tone": "red",
+      "cells": [
+        "vmstate == ~LJ_VMST_INTERP (-1)",
+        "代码停留在 DynASM 解释器字节码分发环中",
+        "热路径撞 NYI、多态 Guard 高频侧出或被黑名单",
+        "灰度开 jit.v 抓 Abort 原因，核查 LJT-08/12/20"
+      ]
+    },
+    {
+      "name": "C · C code",
+      "subtitle": "宿主或外部 C 库",
+      "badge": "跨边界热点",
+      "tone": "blue",
+      "cells": [
+        "vmstate == ~LJ_VMST_C (-2)",
+        "运行在 Nginx C 核心、PCRE2、OpenSSL 或 FFI 库",
+        "正则 ReDoS、TLS 握手、JSON 解析或路由 C 搜索",
+        "切进程外 On-CPU 火焰图展开 C 栈，查 LJT-16/20/21"
+      ]
+    },
+    {
+      "name": "G · Garbage Collector",
+      "subtitle": "三色增量标记清除",
+      "badge": "分配压力信号",
+      "tone": "amber",
+      "cells": [
+        "vmstate == ~LJ_VMST_GC (-3)",
+        "执行增量标记、字符串清扫或 GCSatomic 原子步",
+        "每请求高频拼接字符串、临时表未池化或大对象堆",
+        "核查 string.buffer/tablepool 与 gcstepmul（LJT-13/21）"
+      ]
+    },
+    {
+      "name": "J · JIT Compiler",
+      "subtitle": "录制/优化/汇编/退出",
+      "badge": "编译抖动信号",
+      "tone": "purple",
+      "cells": [
+        "~EXIT(-4) / ~RECORD(-5) / ~OPT(-6) / ~ASM(-7)",
+        "四态合并统计：正在侧出恢复、录制或汇编新轨迹",
+        "maxtrace/maxmcode 触顶反复 flush 或 Abort 重试风暴",
+        "检查 MCode 配额与 Trace 冲洗日志（LJT-11/12/21）"
+      ]
+    },
+    {
+      "name": "Off-CPU 盲区",
+      "subtitle": "不可见等待时间",
+      "badge": "ITIMER_PROF 冻结",
+      "tone": "red",
+      "cells": [
+        "进程睡眠/让出 CPU，无 SIGPROF 信号投递",
+        "Cosocket epoll_wait、shdict 互斥锁睡眠、磁盘/DNS",
+        "80.0 ms 请求含 78.4 ms (98.0%) 等待却零样本",
+        "切换 sample-bt-off-cpu 或 eBPF offcputime 补盲（LJT-18/19）"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT src/lj_obj.h:529-540、src/lj_profile.c:174-178、src/jit/p.lua:61-67 与 calc/22.py。"
+}

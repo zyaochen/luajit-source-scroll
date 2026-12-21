@@ -1,0 +1,85 @@
+{
+  "type": "matrix_diff",
+  "title": "进程内与进程外六类剖析工具能力与代价矩阵",
+  "subtitle": "按观测视角、侵入性、Off-CPU 覆盖与线上风险横评，按故障场景分层选用",
+  "badge": "六维诊断工具矩阵",
+  "width": 1310,
+  "name_col_title": "诊断工具 / 方案",
+  "name_col_width": 200,
+  "columns": ["可观测粒度", "生产性能与侵入代价", "Off-CPU 与 C 混合栈", "适用场景与硬边界"],
+  "rows": [
+    {
+      "name": "jit.v / jit.dump",
+      "subtitle": "进程内 VMEvent",
+      "badge": "编译显微镜",
+      "tone": "amber",
+      "cells": [
+        "Trace 生命周期、BC、SSA IR、SNAP 与汇编",
+        "jit.v 轻量；jit.dump +X 20k 退出占 36% 单核",
+        "不支持 Off-CPU，不展开底层 C 调用栈",
+        "仅单机灰度短时抓 NYI / Abort 与验证 IR 优化"
+      ]
+    },
+    {
+      "name": "jit.p / lj_profile",
+      "subtitle": "进程内 SIGPROF",
+      "badge": "低开销 On-CPU",
+      "tone": "blue",
+      "cells": [
+        "N/I/C/G/J 五态占比、函数/行级折叠栈与 zone",
+        "10 ms 采样轻量，但启停 f/l 会全量 flushall",
+        "不支持 Off-CPU，C 栈仅见顶层地址 @0x...",
+        "定位纯 On-CPU 热点与判断 JIT 是否退回解释器"
+      ]
+    },
+    {
+      "name": "SystemTap / stapxx",
+      "subtitle": "进程外内核模块",
+      "badge": "全栈历史主力",
+      "tone": "teal",
+      "cells": [
+        "C + LuaJIT 混合栈、GC 对象分布与 shdict",
+        "无须重启，加载内核模块且需 DWARF -g 符号",
+        "支持 On-CPU 与 sample-bt-off-cpu 双火焰图",
+        "强耦合内核头文件与结构体字段（GC64 易断层）"
+      ]
+    },
+    {
+      "name": "Linux eBPF 探针",
+      "subtitle": "uprobe / offcputime",
+      "badge": "云原生无重启",
+      "tone": "green",
+      "cells": [
+        "C + Lua 混合火焰图与内核态调度阻塞等待",
+        "零重启、验证器保内核安全，需 Linux >= 5.13",
+        "同时覆盖 On-CPU 采样与 Off-CPU 阻塞归因",
+        "受 eBPF 验证器指令预算限制，开源版上限 15 层栈"
+      ]
+    },
+    {
+      "name": "OpenResty XRay",
+      "subtitle": "eBPF+ / Stap+ 商业引擎",
+      "badge": "生产全自动",
+      "tone": "green",
+      "cells": [
+        "Trace/解释器/FFI 混合图、GC 引用路径与 IO 图",
+        "低开销在线常驻，自动适配多版本内核与 GC64",
+        "全覆盖 On-CPU、Off-CPU、协程让出与锁等待",
+        "商业闭源方案；适合大规模 OpenResty/Kong 集群"
+      ]
+    },
+    {
+      "name": "lj_gdbjit + GDB 脚本",
+      "subtitle": "ELF 注册与 Core 验尸",
+      "badge": "崩溃事后取证",
+      "tone": "slate",
+      "cells": [
+        "离线查 lvmst/lbt/lgcstat/ltrace/ltracelogs",
+        "GDBJIT 8k Trace 占 8.18 MiB 且编译停顿，禁量产",
+        "离线静态还原崩点状态与 64 槽环形轨迹历史",
+        "生产仅留 CCDEBUG=-g 与 Core，事后用 luajit21.py"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6、openresty/luajit2 v2.1-20261117、stapxx、nginx-lua-ebpf-toolkit、openresty-gdb-utils 与 calc/22.py。"
+}

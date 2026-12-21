@@ -1,0 +1,64 @@
+{
+  "type": "log_tape",
+  "title": "进程外读虚拟机状态与 GDBJIT 内存对象剖面",
+  "subtitle": "无 ELF 符号表时靠 DWARF 指针链从全局状态还原 JIT 栈；GDBJIT 需为每条 Trace 构造 9 节 ELF 对象",
+  "badge": "进程外读内存与 ELF 结构",
+  "width": 1310,
+  "panels": [
+    {
+      "label": "路径 A：SystemTap / eBPF / GDB 进程外还原 LuaJIT 2.1（GC64）混合栈的指针解引用链",
+      "replicas": [
+        {
+          "label": "DWARF 指针链",
+          "role": "CCDEBUG = -g",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": "入口", "cmd": "ngx_cycle -> L", "state": "committed"},
+            {"idx": 2, "term": "全局", "cmd": "glref.ptr64 -> g", "state": "committed"},
+            {"idx": 3, "term": "判态", "cmd": "vmstate >= 0", "state": "committed"},
+            {"idx": 4, "term": "轨迹", "cmd": "trace[st].startpt", "state": "committed"},
+            {"idx": 5, "term": "栈基", "cmd": "g->jit_base 帧", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "在 Trace 执行期 L->base 可能陈旧，须以 g->jit_base 为栈顶基址；抛错现场则回退读 openresty/luajit2 的 g->saved_jit_base"
+    },
+    {
+      "label": "路径 B：LUAJIT_USE_GDBJIT 单条 Trace 堆上内存 ELF64 对象（约 1,072 B）与环形日志对照",
+      "replicas": [
+        {
+          "label": "GDBJITentryobj",
+          "role": "src/lj_gdbjit.c",
+          "icon": "bolt",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": "40 B", "cmd": "GDBJITentry + sz", "state": "committed"},
+            {"idx": 2, "term": "64 B", "cmd": "ELF64 Header", "state": "committed"},
+            {"idx": 3, "term": "576 B", "cmd": "9 个 Section Header", "state": "committed"},
+            {"idx": 4, "term": "72 B", "cmd": "3 个 ELF64 Symbol", "state": "committed"},
+            {"idx": 5, "term": "~320 B", "cmd": "DWARF + .eh_frame", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "TRACE_LOGS 环",
+          "role": "openresty/luajit2",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": "槽 0", "cmd": "START (traceno/fn)", "state": "committed"},
+            {"idx": 2, "term": "槽 1", "cmd": "ENTER (thread/pc)", "state": "committed"},
+            {"idx": 3, "term": "槽 2", "cmd": "EXIT (exitno/dir)", "state": "committed"},
+            {"idx": 4, "term": "...", "cmd": "循环覆盖 64 槽", "state": "normal"},
+            {"idx": 5, "term": "总量", "cmd": "64 × 40 B = 2.50 KiB", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "8,000 Trace 下 GDBJIT 占 8.18 MiB/Worker（32 Worker 达 261.7 MiB）且编完即触发断点；TRACE_LOGS 仅占固定 2.50 KiB/Worker"
+    }
+  ],
+  "note": "来源：LuaJIT src/lj_gdbjit.c:130-815、openresty/luajit2 src/lj_debug.c:716-840、stapxx/tapset/luajit.sxx 与 calc/22.py。"
+}

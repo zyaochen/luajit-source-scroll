@@ -1,0 +1,32 @@
+{
+  "type": "spacetime",
+  "title": "十六 Worker 网关尾延迟四步联查与根因收敛",
+  "subtitle": "示意算例（24,000 req/s）：单靠 jit.p 仅见 453 us On-CPU 冰山一角，叠加 Off-CPU eBPF 才定位 138.5 ms 阻塞",
+  "badge": "综合排障示意算例",
+  "width": 1280,
+  "lane_height": 110,
+  "nodes": [
+    {"id": "op", "label": "值班工程师", "role": "16 Worker 集群", "tone": "slate", "icon": "crown"},
+    {"id": "jitp", "label": "进程内 jit.p / jit.v", "role": "On-CPU 采样与 Abort", "tone": "blue", "icon": "bolt"},
+    {"id": "ebpf", "label": "进程外 eBPF 探针", "role": "offcputime 阻塞图", "tone": "teal", "icon": "clock"},
+    {"id": "gw", "label": "OpenResty 网关", "role": "1,500 req/s/Worker", "tone": "green", "icon": "server"}
+  ],
+  "messages": [
+    {"from": "op", "to": "jitp", "t1": 0.8, "t2": 1.6, "label": "步骤1：-jp=vl 采 60 s", "tone": "blue"},
+    {"from": "jitp", "to": "op", "t1": 2.0, "t2": 2.8, "label": "N42% I31% C19% G5% J3%", "tone": "amber"},
+    {"from": "op", "to": "gw", "t1": 3.4, "t2": 4.2, "label": "步骤2：修 FNEW/pairs NYI", "tone": "blue"},
+    {"from": "op", "to": "ebpf", "t1": 5.4, "t2": 6.2, "label": "步骤3：offcputime 采 30 s", "tone": "teal"},
+    {"from": "ebpf", "to": "op", "t1": 6.6, "t2": 7.4, "label": "shdict 112 ms + 建连 26.5 ms", "tone": "red"},
+    {"from": "op", "to": "gw", "t1": 8.0, "t2": 8.8, "label": "步骤4：lrucache + setkeepalive", "tone": "green"}
+  ],
+  "events": [
+    {"node": "gw", "t": 0.7, "label": "初态 CPU 68% / P99 148 ms", "tone": "red", "kind": "dot", "pos": "above"},
+    {"node": "gw", "t": 4.6, "label": "CPU 29.25% / P99 仍 145.2 ms", "tone": "amber", "kind": "dot", "pos": "above"},
+    {"node": "gw", "t": 9.3, "label": "P99 9.56 ms (降 15.47x)", "tone": "green", "kind": "commit", "pos": "above"}
+  ],
+  "callouts": [
+    {"node": "op", "t": 7.0, "text": "Off-CPU 占 P99 的 99.7%（147.55 ms），On-CPU 采样器完全失明。", "side": "top", "tone": "red"},
+    {"node": "gw", "t": 4.6, "text": "步骤2 仅消掉 On-CPU 258 us，未触及 shdict 锁与建连主矛盾。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：示意算例（calc/22.py），按 LuaJIT lj_profile 与 OpenResty shdict/Cosocket 真实阻塞机制构造。"
+}

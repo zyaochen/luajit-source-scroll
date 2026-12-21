@@ -1,0 +1,31 @@
+{
+  "type": "spacetime",
+  "title": "SIGPROF 异步置位到安全点折叠采样时序",
+  "subtitle": "信号处理函数内不回溯 Lua 栈，仅记录 vmstate 并置位 HOOK_PROFILE，由安全点平滑引流至回调线程",
+  "badge": "lj_profile 安全点采样",
+  "width": 1280,
+  "lane_height": 115,
+  "nodes": [
+    {"id": "os", "label": "内核定时器", "role": "ITIMER_PROF (10 ms)", "tone": "slate", "icon": "clock"},
+    {"id": "sig", "label": "SIGPROF 信号句柄", "role": "profile_trigger()", "tone": "red", "icon": "bolt"},
+    {"id": "vm", "label": "VM 执行流", "role": "JIT 代码 / 解释器", "tone": "blue", "icon": "server"},
+    {"id": "cb", "label": "剖析回调线程 L2", "role": "lj_profile_interpreter", "tone": "green", "icon": "crown"}
+  ],
+  "messages": [
+    {"from": "os", "to": "sig", "t1": 0.8, "t2": 1.6, "label": "投递 SIGPROF (仅 On-CPU)", "tone": "red"},
+    {"from": "sig", "to": "vm", "t1": 2.2, "t2": 3.0, "label": "samples++ / 存 vmstate / 置 0x80", "tone": "amber"},
+    {"from": "vm", "to": "cb", "t1": 4.8, "t2": 5.8, "label": "IR_PROF 退解释器 -> profhook", "tone": "blue"},
+    {"from": "cb", "to": "vm", "t1": 8.0, "t2": 9.0, "label": "清 HOOK_PROFILE 恢复跳表", "tone": "teal"}
+  ],
+  "events": [
+    {"node": "sig", "t": 2.0, "label": "绝不回溯栈/不分配", "tone": "red", "kind": "dot", "pos": "above"},
+    {"node": "vm", "t": 3.9, "label": "test [hookmask], 0x80", "tone": "blue", "kind": "dot", "pos": "above"},
+    {"node": "vm", "t": 4.7, "label": "trace_exit 跳过 TEXIT", "tone": "amber", "kind": "dot", "pos": "below"},
+    {"node": "cb", "t": 6.8, "label": "dumpstack 折叠栈", "tone": "green", "kind": "commit", "pos": "above"}
+  ],
+  "callouts": [
+    {"node": "os", "t": 5.5, "text": "阻塞于 epoll_wait 或互斥锁时 ITIMER_PROF 冻结，无信号投递。", "side": "top", "tone": "red"},
+    {"node": "cb", "t": 7.0, "text": "回调期间置 HOOK_VMEVENT 防重入，若再收信号只累加 ps->samples。", "side": "bottom", "tone": "teal"}
+  ],
+  "note": "来源：LuaJIT src/lj_profile.c:143-223、src/lj_dispatch.c:106-175、src/lj_asm_x86.h:2695 与 src/lj_trace.c:932-952。"
+}
