@@ -1,0 +1,27 @@
+{
+  "type": "spacetime",
+  "title": "FFI 共享迭代器跨协程串台与 DSE 误删存储故障时序",
+  "subtitle": "两类高频隐蔽边界：上半展示 lua-resty-radixtree#160 跨 yield 污染，下半展示 luajit2#147 DSE 消除 HSTORE",
+  "badge": "典型边界事故时序",
+  "width": 1240,
+  "lane_height": 76,
+  "nodes": [
+    {"id": "reqA", "label": "请求 A / 热循环", "role": "发起路由匹配 / 写 t.idx=nil", "tone": "blue", "icon": "bolt"},
+    {"id": "shared", "label": "共享 FFI / SSA IR", "role": "self.tree_it / lj_opt_mem", "tone": "red", "icon": "crash"},
+    {"id": "reqB", "label": "请求 B / DSE 遍", "role": "同 Worker 插入 / 后置写 t.idx=i", "tone": "amber", "icon": "clock"},
+    {"id": "out", "label": "最终运行结果", "role": "错误路由 / 错误计数", "tone": "red", "icon": "crash"}
+  ],
+  "messages": [
+    {"from": "reqA", "to": "shared", "t1": 0.6, "t2": 1.2, "label": "事故 5.2：reqA 定位 self.tree_it 后在 vars/filter 触发 yield", "tone": "blue"},
+    {"from": "reqB", "to": "shared", "t1": 1.4, "t2": 2.0, "label": "reqB 趁机复用同一 router 覆写 self.tree_it 与 self.args", "tone": "red"},
+    {"from": "shared", "to": "out", "t1": 2.2, "t2": 2.8, "label": "reqA 恢复后跳过精确前缀并拿到 reqB 参数（PR #160 修复）", "tone": "red"},
+    {"from": "reqA", "to": "shared", "t1": 4.0, "t2": 4.6, "label": "事故 5.1：循环写 t.idx=nil -> 调 nkeys(t) / clone(t)", "tone": "blue"},
+    {"from": "reqB", "to": "shared", "t1": 4.8, "t2": 5.4, "label": "紧接写 t.idx=i：DSE 漏识无 Guard 的 nkeys/clone 删掉前写", "tone": "red"},
+    {"from": "shared", "to": "out", "t1": 5.6, "t2": 6.2, "label": "预期 0 nil 实得 1 99999（PR #148 补 IR 屏障修复）", "tone": "red"}
+  ],
+  "events": [
+    {"node": "shared", "t": 1.3, "label": "协程让出窗口", "tone": "amber", "kind": "gc_pause", "pos": "above"},
+    {"node": "shared", "t": 5.1, "label": "IR_HSTORE 被 NOP 抹除", "tone": "red", "kind": "crash", "pos": "above"}
+  ],
+  "note": "来源：openresty/luajit2#147 / PR #148（2022）与 api7/lua-resty-radixtree PR #160（2026）。"
+}

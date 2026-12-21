@@ -1,0 +1,40 @@
+{
+  "type": "quorum_ring",
+  "title": "多 Worker 进程内存隔离与跨进程共享总线拓扑",
+  "subtitle": "每 Worker 独享 LuaJIT VM、L1 缓存与上游连接池，跨进程仅经 shdict 锁与事件总线同步",
+  "badge": "多进程架构边界",
+  "mode": "gossip",
+  "width": 1240,
+  "body_height": 470,
+  "nodes": [
+    {"id": "master", "label": "Nginx Master", "tag": "fork CoW 模板", "x": 0.50, "y": 0.12, "tone": "slate", "icon": "crown"},
+    {"id": "w0", "label": "Worker 0", "tag": "私有 VM+L1+连接池", "x": 0.16, "y": 0.36, "tone": "blue", "icon": "server"},
+    {"id": "w1", "label": "Worker 1", "tag": "私有 VM+L1+连接池", "x": 0.84, "y": 0.36, "tone": "blue", "icon": "server"},
+    {"id": "shdict", "label": "ngx.shared.DICT", "tag": "L2 + worker_events", "x": 0.50, "y": 0.50, "tone": "amber", "icon": "bolt"},
+    {"id": "w14", "label": "Worker 14", "tag": "私有 VM+L1+连接池", "x": 0.18, "y": 0.80, "tone": "blue", "icon": "server"},
+    {"id": "w15", "label": "Worker 15", "tag": "私有 VM+L1+连接池", "x": 0.82, "y": 0.80, "tone": "blue", "icon": "server"}
+  ],
+  "edges": [
+    {"from": "master", "to": "w0", "label": "fork 继承只读页", "tone": "slate", "dashed": true},
+    {"from": "master", "to": "w1", "label": "fork 继承只读页", "tone": "slate", "dashed": true},
+    {"from": "w0", "to": "shdict", "label": "L2 读写/自旋锁", "tone": "amber"},
+    {"from": "w1", "to": "shdict", "label": "事件失效广播", "tone": "amber"},
+    {"from": "w14", "to": "shdict", "label": "resty.lock 互斥", "tone": "amber"},
+    {"from": "w15", "to": "shdict", "label": "L2 读写/自旋锁", "tone": "amber"},
+    {"from": "w0", "to": "w14", "label": "连接池互不可见", "tone": "red", "dashed": true},
+    {"from": "w1", "to": "w15", "label": "L1 与路由树多份复制", "tone": "red", "dashed": true}
+  ],
+  "side_notes": [
+    {
+      "title": "内存线性放大（calc/21.py）",
+      "text": "单 Worker 85 MiB L1+路由树：16 进程占 1.33 GiB，64 进程升至 5.31 GiB",
+      "tone": "amber"
+    },
+    {
+      "title": "连接池碎片上限",
+      "text": "10 后端 x 64 空闲槽：16 Worker 达 10,240 槽，64 Worker 达 40,960 槽，无法跨进程借用",
+      "tone": "red"
+    }
+  ],
+  "note": "来源：OpenResty 多 Worker 架构、Cloudflare Pingora 2022 架构剖析与 calc/21.py。"
+}

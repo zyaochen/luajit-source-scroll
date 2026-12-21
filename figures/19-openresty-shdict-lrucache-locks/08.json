@@ -1,0 +1,31 @@
+{
+  "type": "decision_tree",
+  "title": "缓存介质与失效通道选型树：按读写频次与体积分流",
+  "subtitle": "依据跨 Worker 共享需求、读写比例、淘汰频度与事件吞吐确定 OpenResty 缓存落点",
+  "badge": "生产选型树",
+  "width": 1240,
+  "nodes": [
+    { "id": "q1", "kind": "question", "label": "是否需跨 Worker 强共享或原子计数？", "detail": "如限流令牌桶、全局锁、跨进程配额", "tone": "blue" },
+    { "id": "q2", "kind": "question", "label": "单键每秒读是否 > 1,000 或值为大 Lua 表？", "detail": "权衡 shpool->mutex 争用与拷贝解码成本", "tone": "blue" },
+    { "id": "q3", "kind": "question", "label": "单 Worker 缓存是否高频淘汰且键全为字符串？", "detail": "评估 Lua 哈希表墓碑膨胀风险", "tone": "blue" },
+    { "id": "r_pure", "kind": "recommend", "label": "resty.lrucache.pureffi", "detail": "69.1 B/条元数据、物理删除零墓碑", "tone": "green" },
+    { "id": "r_std", "kind": "recommend", "label": "resty.lrucache 标准版", "detail": "支持任意类型键、零锁直存 Lua 对象", "tone": "green" },
+    { "id": "q4", "kind": "question", "label": "失效广播是否超 36 核或万事件/秒？", "detail": "评估共享内存 IPC 锁与空洞风险", "tone": "blue" },
+    { "id": "r_ml", "kind": "recommend", "label": "mlcache (L1+L2+L3) + 独立 IPC 区", "detail": "L1 扛 99.5% 热读，resty.lock 收敛回源", "tone": "green" },
+    { "id": "r_ev", "kind": "recommend", "label": "mlcache + UNIX Socket 事件通道", "detail": "如 lua-resty-events，规避 shm 轮询锁争用", "tone": "teal" },
+    { "id": "r_sh", "kind": "recommend", "label": "按体积分区的 ngx.shared.DICT", "detail": "计数与大对象拆区，控制单值 <= 3,996 B", "tone": "teal" },
+    { "id": "anti", "kind": "antipattern", "label": "生产反模式禁区", "detail": "热路径 get_keys(0)、单区混存 128 B 与 4 KiB、双键版本号无锁写序", "tone": "red" }
+  ],
+  "edges": [
+    { "from": "q1", "to": "q3", "label": "否（可容忍秒级或独立视图）", "tone": "teal" },
+    { "from": "q1", "to": "q2", "label": "是（需跨进程一致）", "tone": "blue" },
+    { "from": "q3", "to": "r_pure", "label": "是", "tone": "green" },
+    { "from": "q3", "to": "r_std", "label": "否", "tone": "blue" },
+    { "from": "q2", "to": "q4", "label": "是（高频热读或复杂对象）", "tone": "blue" },
+    { "from": "q2", "to": "r_sh", "label": "否（写多读少或纯原子计数）", "tone": "teal" },
+    { "from": "q4", "to": "r_ev", "label": "是（高核高频广播）", "tone": "teal" },
+    { "from": "q4", "to": "r_ml", "label": "否（中低频变更）", "tone": "green" },
+    { "from": "r_sh", "to": "anti", "label": "忌混区与全表扫", "tone": "red" }
+  ],
+  "note": "综合 lua-nginx-module v0.10.31、lua-resty-lrucache v0.15、mlcache 2.8.0 与 Kong 3.0 实践整理。"
+}

@@ -1,0 +1,33 @@
+{
+  "type": "spacetime",
+  "title": "三级缓存叠加非阻塞互斥锁把千路回源收敛为单次查询",
+  "subtitle": "L1 lrucache + L2 shdict + resty.lock 指数退避（1..32 ms）与 L3 回源回填协同全链路",
+  "badge": "防击穿时序",
+  "width": 1240,
+  "lane_height": 98,
+  "nodes": [
+    { "id": "req1", "label": "首到请求 (W0)", "role": "抢锁回源者", "tone": "blue", "icon": "crown" },
+    { "id": "reqn", "label": "999 并发请求", "role": "其余 Worker", "tone": "amber", "icon": "server" },
+    { "id": "shm", "label": "L2 shdict + lock", "role": "共享内存区", "tone": "purple", "icon": "bolt" },
+    { "id": "db", "label": "L3 上游 DB/Redis", "role": "40 ms RTT", "tone": "green", "icon": "server" }
+  ],
+  "messages": [
+    { "from": "req1", "to": "shm", "t1": 0.5, "t2": 1.1, "label": "add(lock, token)", "tone": "blue" },
+    { "from": "shm", "to": "req1", "t1": 1.2, "t2": 1.7, "label": "抢锁成功 (0 ms)", "tone": "green" },
+    { "from": "reqn", "to": "shm", "t1": 1.3, "t2": 1.9, "label": "add(lock) 返 exists", "tone": "amber", "dashed": true },
+    { "from": "req1", "to": "db", "t1": 2.1, "t2": 3.1, "label": "唯一一次 L3 查询", "tone": "blue" },
+    { "from": "db", "to": "req1", "t1": 4.6, "t2": 5.5, "label": "40 ms 返回数据", "tone": "green" },
+    { "from": "req1", "to": "shm", "t1": 5.7, "t2": 6.4, "label": "写 L2 + compare_expire 解锁", "tone": "green" },
+    { "from": "reqn", "to": "shm", "t1": 7.3, "t2": 8.0, "label": "双检 L2 命中并填本进程 L1", "tone": "teal" },
+    { "from": "shm", "to": "reqn", "t1": 8.2, "t2": 9.0, "label": "返回热点对象 (零 L3 访问)", "tone": "green" }
+  ],
+  "events": [
+    { "node": "reqn", "t": 2.1, "t2": 7.0, "label": "ngx.sleep 指数退避: 1+2+4+8+16+32 = 63 ms (仅 6 次探锁)", "tone": "amber", "kind": "gc_pause", "pos": "below" },
+    { "node": "req1", "t": 6.6, "label": "写本进程 L1 并返回", "tone": "blue", "kind": "commit", "pos": "above" }
+  ],
+  "callouts": [
+    { "node": "shm", "t": 4.3, "text": "resty.lock 仅用 ngx.sleep 让出协程，不阻塞 Nginx 事件循环", "side": "top", "tone": "blue" },
+    { "node": "reqn", "t": 8.5, "text": "999 路并发由 1,000 次回源压至 1 次；后续 99.5% 命中 L1", "side": "bottom", "tone": "green" }
+  ],
+  "note": "源码：lua-resty-lock v0.10 lock.lua、lua-resty-mlcache 2.8.0 mlcache.lua 与 calc/19.py。"
+}

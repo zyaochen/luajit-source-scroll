@@ -1,0 +1,68 @@
+{
+  "type": "log_tape",
+  "title": "lua_State 扩展槽位与 thread.exdata 零查找剖面",
+  "subtitle": "GC64 下 lua_State 尾部追加 16 B 指针槽，配 lua_resetthread 1024 槽复用池，省去每请求 664 B 建表开销",
+  "badge": "协程布局与复用",
+  "width": 1280,
+  "panels": [
+    {
+      "label": "旧路径（非 OpenResty 分支）：每请求新建协程 + 私有 _G 表 + 元表（664 B）",
+      "replicas": [
+        {
+          "label": "上游 lua_State（96 B）",
+          "role": "无 exdata",
+          "tone": "amber",
+          "entries": [
+            {"idx": 1, "term": "0..15 B", "cmd": "GCHeader+status", "state": "normal"},
+            {"idx": 2, "term": "16..79 B", "cmd": "glref/stack/env", "state": "normal"},
+            {"idx": 3, "term": "80..95 B", "cmd": "cframe+stacksize", "state": "normal"},
+            {"idx": 4, "term": "392 B", "cmd": "49 槽新协程栈", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "私有 _G + MT（176 B）",
+          "role": "哈希查 r",
+          "tone": "red",
+          "entries": [
+            {"idx": 1, "term": "88 B", "cmd": "新 globals GCtab", "state": "conflict"},
+            {"idx": 2, "term": "88 B", "cmd": "新 MT __index=_G", "state": "conflict"},
+            {"idx": 3, "term": "取 r", "cmd": "getfenv.__ngx_req", "state": "conflict"},
+            {"idx": 4, "term": "取 coctx", "cmd": "O(n) 扫链表", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "5000 req/s 单 Worker 仅协程建表即造 3.17 MiB/s 短命垃圾，且无法复用已分配协程栈"
+    },
+    {
+      "label": "新路径（openresty/luajit2）：+16 B 直存 r/coctx + lua_resetthread 缓存池（稳态 0 B）",
+      "replicas": [
+        {
+          "label": "扩展 lua_State（112 B）",
+          "role": "偏移 96 / 104",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": "0..95 B", "cmd": "上游标准头与栈指针", "state": "committed"},
+            {"idx": 2, "term": "96..103 B", "cmd": "void *exdata = r", "state": "committed"},
+            {"idx": 3, "term": "104..111 B", "cmd": "void *exdata2=coctx", "state": "committed"},
+            {"idx": 4, "term": "JIT IR", "cmd": "LREF+FLOAD+CNEWI", "state": "committed"}
+          ]
+        },
+        {
+          "label": "cached_lua_threads",
+          "role": "默认 1024 槽",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": "504 KiB", "cmd": "1024x(112+392) B", "state": "committed"},
+            {"idx": 2, "term": "借出", "cmd": "O(1) 队列摘头复用", "state": "committed"},
+            {"idx": 3, "term": "归还", "cmd": "resetthread 清栈槽", "state": "committed"},
+            {"idx": 4, "term": "注意", "cmd": "不缩曾扩过的深栈", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "thread.exdata() 经 IR_FLOAD 直读 [L+96] 并由下沉折叠为单条加载指令，O(1) 取 r 与 coctx"
+    }
+  ],
+  "note": "来源：openresty/luajit2 src/{lj_obj.h,lj_ffrecord.c,lj_api.c}、lua-nginx-module src/ngx_http_lua_util.{h,c} 与 calc/21.py。"
+}

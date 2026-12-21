@@ -1,0 +1,27 @@
+{
+  "type": "spacetime",
+  "title": "L1 lrucache 无锁读与路由版本热切换时序",
+  "subtitle": "热请求优先在 Worker 私有 L1 零锁零拷贝命中，配置变更经版本校验或增量更新平滑切流",
+  "badge": "热加载与两级缓存",
+  "width": 1240,
+  "lane_height": 76,
+  "nodes": [
+    {"id": "req", "label": "热路径请求", "role": "access 阶段协程", "tone": "blue", "icon": "bolt"},
+    {"id": "l1", "label": "L1 resty.lrucache", "role": "Worker 私有 Lua 表", "tone": "green", "icon": "server"},
+    {"id": "l2", "label": "L2 shdict + resty.lock", "role": "跨 Worker 共享内存", "tone": "amber", "icon": "clock"},
+    {"id": "router", "label": "路由引擎 / 配置同步", "role": "etcd / LMDB 增量", "tone": "teal", "icon": "server"}
+  ],
+  "messages": [
+    {"from": "req", "to": "l1", "t1": 0.6, "t2": 1.1, "label": "快路径：查 L1 lrucache（核对 conf_version）", "tone": "green"},
+    {"from": "l1", "to": "req", "t1": 1.2, "t2": 1.7, "label": "命中（>99%）：零锁零反序列化直接返 Lua 表", "tone": "green"},
+    {"from": "req", "to": "l2", "t1": 2.4, "t2": 2.9, "label": "L1 过期：先返 stale_obj 或持 resty.lock 查 L2", "tone": "amber"},
+    {"from": "l2", "to": "l1", "t1": 3.1, "t2": 3.6, "label": "string.buffer 解码回填 L1（释放锁）", "tone": "amber"},
+    {"from": "router", "to": "l1", "t1": 4.4, "t2": 5.0, "label": "配置事件推送：worker_events / conf_version 递增", "tone": "teal"},
+    {"from": "router", "to": "req", "t1": 5.2, "t2": 6.4, "label": "增量更新 add/remove_matcher + yield 协作让出", "tone": "blue", "style": "dashed"}
+  ],
+  "events": [
+    {"node": "l1", "t": 1.4, "label": "无锁零拷贝读", "tone": "green", "kind": "commit", "pos": "above"},
+    {"node": "router", "t": 5.8, "label": "原子替换 upvalue / 重载 P99 0.1 s", "tone": "blue", "kind": "commit", "pos": "above"}
+  ],
+  "note": "来源：Kong kong/{cache/init,router/atc}.lua、APISIX apisix/core/lrucache.lua 与 radixtree_uri.lua。"
+}

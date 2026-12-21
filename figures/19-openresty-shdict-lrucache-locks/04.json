@@ -1,0 +1,33 @@
+{
+  "type": "spacetime",
+  "title": "热路径调用全量键扫描持锁10毫秒冻结十六个进程",
+  "subtitle": "ngx_http_lua_shdict_get_keys(0) 在单把 shpool->mutex 内做 O(2n) 双遍扫描与 Lua 字符串驻留",
+  "badge": "锁冻结时序",
+  "width": 1240,
+  "lane_height": 98,
+  "nodes": [
+    { "id": "w0", "label": "Worker 0", "role": "/metrics 抓取", "tone": "red", "icon": "clock" },
+    { "id": "mtx", "label": "shpool->mutex", "role": "全局共享锁", "tone": "purple", "icon": "crown" },
+    { "id": "w1", "label": "Worker 1..7", "role": "热路径 shdict:get", "tone": "blue", "icon": "server" },
+    { "id": "w8", "label": "Worker 8..15", "role": "热路径 shdict:incr", "tone": "amber", "icon": "server" }
+  ],
+  "messages": [
+    { "from": "w0", "to": "mtx", "t1": 0.6, "t2": 1.2, "label": "get_keys(0) 抢锁", "tone": "red" },
+    { "from": "w1", "to": "mtx", "t1": 1.6, "t2": 2.2, "label": "get(k) 撞锁自旋", "tone": "blue", "dashed": true },
+    { "from": "w8", "to": "mtx", "t1": 2.1, "t2": 2.7, "label": "incr(k) 撞锁自旋", "tone": "amber", "dashed": true },
+    { "from": "w0", "to": "mtx", "t1": 7.8, "t2": 8.4, "label": "unlock + sem_post", "tone": "green" },
+    { "from": "mtx", "to": "w1", "t1": 8.5, "t2": 9.1, "label": "逐一唤醒恢复", "tone": "blue" },
+    { "from": "mtx", "to": "w8", "t1": 8.9, "t2": 9.5, "label": "逐一唤醒恢复", "tone": "amber" }
+  ],
+  "events": [
+    { "node": "w0", "t": 1.4, "t2": 2.9, "label": "第1遍扫 50,000 节点 (~1.25 ms)", "tone": "red", "kind": "gc_pause", "pos": "above" },
+    { "node": "w0", "t": 3.2, "t2": 7.6, "label": "第2遍建表+pushlstring (~8.75 ms)", "tone": "red", "kind": "gc_pause", "pos": "above" },
+    { "node": "w1", "t": 2.4, "t2": 8.3, "label": "81.9 us 自旋耗尽 -> sem_wait 休眠", "tone": "blue", "kind": "gc_pause", "pos": "below" },
+    { "node": "w8", "t": 2.9, "t2": 8.7, "label": "整批事件循环停摆 (约 800 请求积压)", "tone": "amber", "kind": "gc_pause", "pos": "below" }
+  ],
+  "callouts": [
+    { "node": "mtx", "t": 5.2, "text": "单把互斥锁被锁死 ~10.0 ms：读、写、flush_expired 全部挂起", "side": "top", "tone": "red" },
+    { "node": "w0", "t": 5.5, "text": "持锁期触发 LuaJIT 堆分配与潜在 GC 步进", "side": "bottom", "tone": "amber" }
+  ],
+  "note": "源码：ngx_http_lua_shdict.c:492-582；80,000 req/s 与 50,000 键耗时见 calc/19.py。"
+}

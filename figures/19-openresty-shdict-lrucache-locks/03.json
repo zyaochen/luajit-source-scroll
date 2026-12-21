@@ -1,0 +1,32 @@
+{
+  "type": "state_machine",
+  "title": "全局互斥锁经2047次自旋停顿后坠入信号量阻塞",
+  "subtitle": "Nginx ngx_shmtx_lock(&shpool->mutex) 两阶段退避与跨 Worker 唤醒状态机",
+  "badge": "ngx_shmtx.c",
+  "width": 1220,
+  "row_height": 170,
+  "states": [
+    { "id": "free", "label": "空闲态", "sub": "*lock == 0", "row": 0, "col": 0, "tone": "green" },
+    { "id": "held", "label": "持锁临界区", "sub": "*lock == ngx_pid", "row": 0, "col": 1, "tone": "blue", "icon": "crown" },
+    { "id": "spin", "label": "用户态指数自旋", "sub": "n = 1..1024 (2047 PAUSE)", "row": 1, "col": 0, "tone": "amber", "icon": "bolt" },
+    { "id": "sleep", "label": "内核信号量休眠", "sub": "wait++ -> sem_wait()", "row": 1, "col": 1, "tone": "red", "icon": "zzz" },
+    { "id": "wake", "label": "解锁并唤醒", "sub": "CAS(pid->0) + sem_post", "row": 0, "col": 2, "tone": "teal" }
+  ],
+  "transitions": [
+    { "from": "free", "to": "held", "label": "CAS(0 -> pid) 快路径", "tone": "green" },
+    { "from": "free", "to": "spin", "label": "锁被占且 ncpu > 1", "tone": "amber" },
+    { "from": "spin", "to": "held", "label": "轮间重试 CAS 成功", "tone": "blue" },
+    { "from": "spin", "to": "sleep", "label": "11 轮自旋耗尽 (~81.9 us)", "tone": "red" },
+    { "from": "held", "to": "wake", "label": "临界区结束 unlock", "tone": "teal" },
+    { "from": "wake", "to": "free", "label": "*wait <= 0 直接返回", "tone": "green", "curve": -45 },
+    { "from": "wake", "to": "sleep", "label": "*wait > 0 触发 sem_post", "tone": "teal", "dashed": true },
+    { "from": "sleep", "to": "held", "label": "唤醒后重入循环抢 CAS", "tone": "red", "curve": 35 }
+  ],
+  "guards_title": "核心锁边界（nginx 1.31.10 ngx_shmtx.c）",
+  "guards": [
+    "全共享区仅一把 shpool->mutex：读与写、红黑树检索与 Slab 分配释放全部串行，临界区 2 us 即封顶 500,000 ops/s。",
+    "自旋上限固定 spin = 2048（11 轮共 2,047 次 ngx_cpu_pause）；Skylake+ 单次 PAUSE 约 40 ns，持续争用时先烧约 81.9 us CPU 再进 futex。",
+    "若编译无 POSIX 信号量则回退 ngx_sched_yield() 忙等；PR #1287 读写锁因缺信号量回退在写争用下烧满 CPU 未被合入。"
+  ],
+  "note": "来源：nginx release-1.31.10 src/core/ngx_shmtx.{h,c} 与 lua-nginx-module PR #1287。"
+}

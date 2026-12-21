@@ -1,0 +1,55 @@
+{
+  "type": "evolution_chain",
+  "title": "OpenResty 分支增强与网关热路径演进路线",
+  "subtitle": "从上游 LuaJIT 2.1 内核到 openresty/luajit2 生产补丁，再到 Kong 与 APISIX 的混合下沉架构",
+  "badge": "LJT-21 全景演进",
+  "width": 1260,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "上游 LuaJIT 2.1",
+      "title": "轻量脚本虚拟机默认配额",
+      "problem": "maxtrace 1000、maxmcode 2 MiB、60 Upvalue 极易在大网关触顶刷新",
+      "breakthrough": "奠定 Trace JIT、FFI 与 table.new/clear 基础能力",
+      "new_pain": "每请求协程须建私有 _G 与元表，全局查 __ngx_req 拖慢热路径",
+      "tone": "amber"
+    },
+    {
+      "era": "openresty/luajit2",
+      "title": "面向网关的虚拟机专属扩展",
+      "problem": "上游拒绝合并网关专属 C API 与激进 JIT 配额",
+      "breakthrough": "配额扩至 8000 Trace/40 MiB、120 Upvalue，新增 exdata 与 resetthread",
+      "new_pain": "新增 table.nkeys/clone 等扩展须与 IR DSE 与安全哈希同步演进",
+      "tone": "blue"
+    },
+    {
+      "era": "APISIX / Kong 2.x",
+      "title": "对象池、L1 缓存与 C 路由树",
+      "problem": "纯 Lua 表遍历路由与逐请求建表推高 GC 分配速率",
+      "breakthrough": "tablepool 200 槽复用、L1 lrucache 无锁读与 C rax FFI 路由",
+      "new_pain": "多 Worker 独立连接池碎片、FFI 共享迭代器跨协程 yield 易串台",
+      "tone": "teal"
+    },
+    {
+      "era": "Kong 3.x / Pingora",
+      "title": "Rust FFI 下沉与原生重构",
+      "problem": "万级动态规则全量重建 P99 达 1.5 s，多进程共享状态受限",
+      "breakthrough": "Kong atc-router 增量重载压至 0.1 s；Pingora 多线程降 CPU 70%",
+      "new_pain": "Rust/FFI 边界仍有 ABI 契约与性能回归风险，存量插件须渐进迁移",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "三仓源码基线",
+      "text": "LuaJIT b82d612fe6 对照 openresty/luajit2 v2.1-20261117 与 lua-nginx-module v0.10.31",
+      "tone": "slate"
+    },
+    {
+      "title": "热路径收益",
+      "text": "16 Worker 示意网关改造后单请求分配降 30 倍（3600 B 降至 120 B），CPU 提速 4.02 倍（calc/21.py）",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：openresty/luajit2 v2.1-20261117、Kong/atc-router、api7/lua-resty-radixtree、Cloudflare Pingora 与 calc/21.py。"
+}

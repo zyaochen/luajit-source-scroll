@@ -1,0 +1,34 @@
+{
+  "type": "state_machine",
+  "title": "tablepool 借还复用与两万次防毒化冲刷状态机",
+  "subtitle": "借 table.clear 保留底层数组与哈希容量以压平 GC，再靠 20000 次归还整池冲刷阻断异常大表驻留",
+  "badge": "对象池状态机",
+  "width": 1260,
+  "row_height": 144,
+  "states": [
+    {"id": "fetch", "label": "fetch(tag, narr, nrec)", "sub": "查 pools[tag][0] 计数", "row": 0, "col": 0, "tone": "blue"},
+    {"id": "hit", "label": "命中池内复用表", "sub": "弹栈顶、pool[0] 减 1", "row": 0, "col": 1, "tone": "green", "icon": "bolt"},
+    {"id": "miss", "label": "池空新建 GCtab", "sub": "table.new(narr, nrec)", "row": 0, "col": 2, "tone": "amber"},
+    {"id": "inuse", "label": "请求热路径持有", "sub": "写路由/上下文/span 字段", "row": 1, "col": 1, "tone": "teal"},
+    {"id": "rel", "label": "release(tag, obj)", "sub": "pool.c 累加、检上限 200", "row": 1, "col": 2, "tone": "blue"},
+    {"id": "flush", "label": "整池冲刷防毒化", "sub": "pool.c >= 20000 换新空池", "row": 1, "col": 0, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "fetch", "to": "hit", "label": "pool[0] > 0（稳态 99%）", "tone": "green"},
+    {"from": "fetch", "to": "miss", "label": "pool[0] == 0 或首建", "tone": "amber", "curve": -26},
+    {"from": "hit", "to": "inuse", "label": "零堆分配返回", "tone": "green"},
+    {"from": "miss", "to": "inuse", "label": "单表约 288 B", "tone": "amber"},
+    {"from": "inuse", "to": "rel", "label": "阶段结束归还", "tone": "teal"},
+    {"from": "rel", "to": "fetch", "label": "len<=200：去元表+clear 回池", "tone": "blue", "curve": -42},
+    {"from": "rel", "to": "flush", "label": "pool.c >= 20000（5k/s 约 4 s）", "tone": "red"},
+    {"from": "flush", "to": "fetch", "label": "旧池交 GC 回收大表", "tone": "slate", "dashed": true}
+  ],
+  "guards_title": "tablepool 生产不变量守卫（openresty/lua-tablepool/lib/tablepool.lua）",
+  "guards": [
+    "max_pool_size = 200 上限直接丢弃多余归还表，防止突发并发把闲置表永久钉死在池内",
+    "table.clear 只置 nil 不缩容：单张 4096 哈希槽异常表占 96.06 KiB，200 槽全毒化可达 18.76 MiB",
+    "每累计 20000 次 release 直接替换为新空池，以极低固定成本定期淘汰偶发膨胀的大表",
+    "避免归还后继续读写悬空引用（Use-After-Release），且不可将同一对象重复 release 两次"
+  ],
+  "note": "来源：openresty/lua-tablepool lib/tablepool.lua:1-71 与 calc/21.py。"
+}

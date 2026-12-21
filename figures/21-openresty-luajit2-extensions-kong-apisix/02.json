@@ -1,0 +1,85 @@
+{
+  "type": "matrix_diff",
+  "title": "openresty/luajit2 与上游 LuaJIT 关键差异对照",
+  "subtitle": "对照 LuaJIT b82d612fe6 与 openresty/luajit2 v2.1-20261117 源码实测差异项、实现文件与网关收益",
+  "badge": "分支差异图谱",
+  "width": 1310,
+  "name_col_title": "维度 / 扩展项",
+  "name_col_width": 210,
+  "columns": ["上游 LuaJIT 2.1", "openresty/luajit2", "核心源码落点", "生产收益与边界注意"],
+  "rows": [
+    {
+      "name": "JIT 默认配额",
+      "subtitle": "Trace / IR / MCode",
+      "badge": "4x-20x 扩容",
+      "tone": "blue",
+      "cells": [
+        "maxtrace 1000 / maxrecord 4000 / maxmcode 2 MiB",
+        "maxtrace 8000 / maxrecord 16000 / maxmcode 40 MiB",
+        "lj_jit.h:109-129 / lj_record.c:650",
+        "消除大型网关 MCode 反复 flush，minstitch 3、展开阈值 100"
+      ]
+    },
+    {
+      "name": "模块 Upvalue 上限",
+      "subtitle": "词法作用域捕获槽",
+      "badge": "2x 扩容",
+      "tone": "teal",
+      "cells": [
+        "LJ_MAX_UPVAL = 60",
+        "LJ_MAX_UPVAL = 120",
+        "lj_def.h:69",
+        "支撑大网关模块在顶层集中局部缓存大量 require 与函数引用"
+      ]
+    },
+    {
+      "name": "table 扩展函数族",
+      "subtitle": "clone/isarray/nkeys/isempty",
+      "badge": "专属 4 API",
+      "tone": "green",
+      "cells": [
+        "仅内置 table.new 与 table.clear",
+        "新增 clone / isarray / nkeys / isempty 并可 JIT",
+        "lib_table.c / lj_tab.c / lj_ffrecord.c",
+        "isarray 与 isempty 发布尔 Guard；nkeys/clone 须守 DSE（PR #148）"
+      ]
+    },
+    {
+      "name": "协程扩展与回收",
+      "subtitle": "exdata / resetthread",
+      "badge": "零分配主柱",
+      "tone": "green",
+      "cells": [
+        "无 exdata 槽，无 resetthread，每协程建 _G+MT",
+        "lua_State +16 B 挂 r/coctx，1024 槽回收复用",
+        "lj_obj.h / lib_base.c / lj_api.c",
+        "省 664 B 分配与查表；resetthread 不缩已扩栈"
+      ]
+    },
+    {
+      "name": "字符串哈希策略",
+      "subtitle": "抗碰撞与硬件指令",
+      "badge": "已回归上游",
+      "tone": "amber",
+      "cells": [
+        "带密钥稀疏+稠密 ARX 自适应哈希",
+        "曾试 SSE4.2 CRC32，CVE-2024-39702 后 if(0) 关停",
+        "lj_str.c / lj_str_hash.c:303",
+        "回退上游抗 HashDoS 算法，保留 CPUID 钩子壳"
+      ]
+    },
+    {
+      "name": "诊断与确定性测试",
+      "subtitle": "符号 / PRNG / 字节码",
+      "badge": "可观测增强",
+      "tone": "slate",
+      "cells": [
+        "默认无 -g，全局共享 prng，无 saved_jit_base",
+        "默认 CCDEBUG=-g，jit.prngstate、-bL、saved_jit_base",
+        "Makefile / lib_jit.c / lj_err.c:790",
+        "支撑 SystemTap/XRay 异常栈回溯与可复现 JIT 编译回归测试"
+      ]
+    }
+  ],
+  "note": "来源：本地对照 LuaJIT b82d612fe6 与 openresty/luajit2 v2.1-20261117 源码及 calc/21.py。"
+}

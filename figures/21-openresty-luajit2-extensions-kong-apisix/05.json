@@ -1,0 +1,49 @@
+{
+  "type": "matrix_diff",
+  "title": "三种网关路由引擎架构与热路径成本横向对照",
+  "subtitle": "比较纯 Lua 遍历、APISIX C rax.c FFI 前缀树与 Kong Rust atc-router 表达式引擎的复杂度与重载特性",
+  "badge": "路由引擎对照",
+  "width": 1280,
+  "name_col_title": "路由引擎范式",
+  "name_col_width": 220,
+  "columns": ["底层引擎与 ABI", "匹配复杂度与缓存", "热重载与增量更新", "主要短板与风险边界"],
+  "rows": [
+    {
+      "name": "纯 Lua 表遍历",
+      "subtitle": "Kong 2.x traditional",
+      "badge": "第一代",
+      "tone": "red",
+      "cells": [
+        "纯 Lua 表 + ngx.re 正则（加 LIMIT_MATCH=10000）",
+        "未命中需 O(N) 扫描候选规则，高度依赖 LRU 缓存",
+        "规则变更需整树全量重建，万级路由 P99 达 1.5 s",
+        "高基数 URL 穿透 LRU 时 CPU 抖动明显，规则表达受限"
+      ]
+    },
+    {
+      "name": "C Radix Tree FFI",
+      "subtitle": "APISIX lua-resty-radixtree",
+      "badge": "第二代",
+      "tone": "blue",
+      "cells": [
+        "Redis rax.c 编译为 librestyradixtree.so 经 FFI 直调",
+        "O(K) 路径长度匹配 + bit.lshift 位图，rax_tree_up 达百万 QPS",
+        "按 conf_version 在单 Worker 内懒重建并原子替换指针",
+        "共享 tree_it 跨 yield 会串台（PR #160）；旧 prev 退化至 286 QPS"
+      ]
+    },
+    {
+      "name": "Rust 表达式 FFI",
+      "subtitle": "Kong 3.x atc-router",
+      "badge": "第三代",
+      "tone": "green",
+      "cells": [
+        "Rust libatc_router.so + cbindgen C ABI + 4 KiB errbuf",
+        "字段预过滤（prefilter）+ 优先级求值 + L1 lrucache",
+        "new_from_previous 按 updated_at 增量增删，P99 降至 0.1 s",
+        "跨 FFI 传字段仍有封箱成本；Rust 侧优化亦可能回归（PR #284）"
+      ]
+    }
+  ],
+  "note": "来源：Kong/kong kong/router/{traditional,atc}.lua、Kong/atc-router、api7/lua-resty-radixtree 与 Kong 3.0 实测报告。"
+}

@@ -1,0 +1,72 @@
+{
+  "type": "evolution_chain",
+  "title": "跨进程缓存演进：从单锁共享字典到三级协同缓存",
+  "subtitle": "OpenResty 多 Worker 共享状态在锁争用、拷贝开销与内存倍率间的结构性取舍",
+  "badge": "LJT-19 主线",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "第 1 代 · 共享内存底座",
+      "title": "ngx.shared.DICT",
+      "problem": "Nginx 多 Worker 隔离进程地址空间，原生 Lua 表无法跨进程共享计数与缓存",
+      "breakthrough": "基于 mmap 共享区构建红黑树索引、LRU 链表与 4 KiB Slab，用单把 shmtx 保证方法内原子",
+      "new_pain": "每次读都持全局锁并拷贝为 Lua 字符串；大值跨页碎片与 get_keys 全扫拖垮全节点",
+      "tone": "amber"
+    },
+    {
+      "era": "第 2 代 · 进程内无锁",
+      "title": "resty.lrucache",
+      "problem": "热路径每秒十万次 shdict:get 放大锁竞争与 GCstr 拷贝和 JSON 解码 CPU 消耗",
+      "breakthrough": "在单 Worker LuaJIT 堆内以 FFI 链表加表直接缓存 Lua 对象，零锁零反序列化",
+      "new_pain": "内存按 Worker 数线性复制；标准版三张哈希表留墓碑，多进程更新需外部同步失效",
+      "tone": "blue"
+    },
+    {
+      "era": "第 3 代 · 纯 FFI 降耗",
+      "title": "lrucache.pureffi",
+      "problem": "高频淘汰写 nil 让标准 Lua 哈希表滞留空槽，10,000 槽元数据占 1,464.8 KiB",
+      "breakthrough": "用 FFI 连续桶数组与 40 B 链表节点自建开放链，配两张纯数组表立即物理摘除键",
+      "new_pain": "纯指针 CRC32 仅支持字符串键，仍局限于单 Worker，冷启动与失效易引发缓存击穿",
+      "tone": "teal"
+    },
+    {
+      "era": "第 4 代 · 分层协同",
+      "title": "mlcache + resty.lock",
+      "problem": "单层缓存无法兼顾纳秒读、跨进程共享与失效一致性，热点过期时千路并发穿透回源",
+      "breakthrough": "L1 lrucache 扛 99.5% 热读，L2 shdict 承跨进程共享，resty.lock 退避收敛回源并配 IPC 广播",
+      "new_pain": "共享内存 IPC 遇无内存会留索引空洞，36 核高频事件需改走 UNIX Socket 代理分发",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "红黑树与 Slab 硬边界",
+      "detail": "68 B 固定头令最小 KV 落入 128 B 槽；超 2,048 B 跳整页，4,100 B 需双连续页",
+      "tone": "red"
+    },
+    {
+      "title": "所有权原子锁演进",
+      "detail": "lua-resty-lock v0.10 引入唯一令牌与 compare_expire，防止过期持锁者误删后继锁",
+      "tone": "blue"
+    },
+    {
+      "title": "高核数广播演进",
+      "detail": "Kong 3.0 以 UNIX Socket 替代 shdict 轮询，36 核万事件压测 RPS 升 54.0%",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "第一铁律",
+      "text": "热点只读对象进 Worker L1，共享字典只做 L2 慢路径、原子计数与互斥锁。",
+      "tone": "green"
+    },
+    {
+      "title": "最大禁忌",
+      "text": "禁止在热路径调 get_keys(0)，禁止把 128 B 计数与 4 KiB 大对象混放同一区。",
+      "tone": "red"
+    }
+  ],
+  "note": "来源：lua-nginx-module v0.10.31、nginx 1.31.10、lua-resty-lrucache v0.15、mlcache 2.8.0 与 calc/19.py。"
+}

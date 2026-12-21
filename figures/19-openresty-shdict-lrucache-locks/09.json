@@ -1,0 +1,35 @@
+{
+  "type": "quorum_ring",
+  "title": "单区混存撕裂页块与分区分层后的十六进程锁流向",
+  "subtitle": "16 Worker 80,000 req/s 网关算例：单 64 MiB 混存区瓶颈与拆区叠加 L1 缓存后的锁消解",
+  "badge": "算例拓扑",
+  "width": 1280,
+  "body_height": 500,
+  "mode": "quorum",
+  "center_label": "16 Worker 网关",
+  "center_sub": "80,000 req/s",
+  "nodes": [
+    { "id": "w_hot", "label": "W0..W14 业务进程", "tag": "5,000 req/s/进程", "x": 0.12, "y": 0.22, "tone": "blue", "icon": "server" },
+    { "id": "w_mon", "label": "W15 监控采集", "tag": "get_keys(0) 10ms", "x": 0.12, "y": 0.80, "tone": "red", "icon": "clock" },
+    { "id": "mix", "label": "旧: 64 MiB 混存区", "tag": "80k 锁/s + 双页碎片", "x": 0.36, "y": 0.56, "tone": "red", "icon": "crash" },
+    { "id": "l1", "label": "新: 进程 L1 lrucache", "tag": "99.5% 命中 · 零锁", "x": 0.72, "y": 0.18, "tone": "green", "icon": "crown" },
+    { "id": "pol", "label": "新: policy_l2 (64M)", "tag": "400 锁/s · 单页<=3.8K", "x": 0.86, "y": 0.52, "tone": "teal", "icon": "server" },
+    { "id": "rl", "label": "新: rl_dict (16M)", "tag": "纯 128 B 槽 · 零碎片", "x": 0.70, "y": 0.84, "tone": "blue", "icon": "bolt" }
+  ],
+  "groups": [
+    { "label": "治理前：单锁混区冻结", "members": ["w_mon", "mix"], "tone": "red" },
+    { "label": "治理后：L1 截流 + 体积拆区", "members": ["l1", "pol", "rl"], "tone": "green" }
+  ],
+  "edges": [
+    { "from": "w_hot", "to": "mix", "label": "旧: 80,000 次/s + 305.2 MiB/s", "tone": "red", "dashed": true },
+    { "from": "w_mon", "to": "mix", "label": "旧: 全扫冻结 10 ms", "tone": "red" },
+    { "from": "w_hot", "to": "l1", "label": "新: 99.5% 本地直读", "tone": "green" },
+    { "from": "l1", "to": "pol", "label": "0.5% 穿透 (400 次/s)", "tone": "teal" },
+    { "from": "w_hot", "to": "rl", "label": "独立计数区 (无全扫)", "tone": "blue", "curve": -25 }
+  ],
+  "side_notes": [
+    { "title": "旧方案死穴", "text": "4,000 B 策略 JSON + 68 B 头 + 32 B 键 = 4,100 B，被迫申请 8 KiB 双连续页；剩 18 MiB 零散单页仍报 no memory。", "tone": "red" },
+    { "title": "治理后收益", "text": "策略瘦身至 3,800 B 落入单页，加 L1 截流使策略锁降 200 倍、GCstr 拷贝由 305.2 MiB/s 压至 1.45 MiB/s。", "tone": "green" }
+  ],
+  "note": "示意场景算例：全部数据由 calc/19.py 复算生成，不对应任何特定公开故障。"
+}

@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "云原生网关热路径选型：胶水、FFI 下沉与原生重构",
+  "subtitle": "按存量插件资产、热点 CPU 占比与跨 Worker 连接池复用需求，实事求是划定演进边界",
+  "badge": "网关架构选型",
+  "width": 1260,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "是否受限于多进程连接池碎片或 GC 尾延迟？", "detail": "如万级上游源站、百万级边缘流量", "tone": "blue"},
+    {"id": "r_native", "kind": "recommend", "label": "多线程原生代理（如 Rust Pingora）", "detail": "共享连接池 + 零 GC，须自建编排生态与 Rust 团队", "tone": "teal"},
+    {"id": "q2", "kind": "question", "label": "是否存在重 CPU 内核（路由/WAF/加解密）？", "detail": "火焰图显示单模块占 Worker CPU > 25%", "tone": "blue"},
+    {"id": "r_hybrid", "kind": "recommend", "label": "混合架构：LuaJIT 胶水 + C/Rust FFI", "detail": "如 Kong atc-router / APISIX radixtree，注意 ABI 与 yield 隔离", "tone": "green"},
+    {"id": "q3", "kind": "question", "label": "已配齐 openresty/luajit2 与热路径零分配？", "detail": "exdata + resetthread + tablepool + jo 正则", "tone": "blue"},
+    {"id": "r_lua", "kind": "recommend", "label": "留守纯 OpenResty / LuaJIT 2.1", "detail": "保留毫秒级动态插件与低运维成本，持续监控 Trace Abort", "tone": "green"},
+    {"id": "anti_mix", "kind": "antipattern", "label": "反模式：热路径混用上游 LuaJIT 与高频建表", "detail": "缺 exdata/resetthread + pairs/cjson 致 CPU 膨胀 4 倍以上", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "r_native", "label": "是（且具备原生重写预算）", "tone": "teal"},
+    {"from": "q1", "to": "q2", "label": "否（或强依赖 OpenResty 插件）", "tone": "blue"},
+    {"from": "q2", "to": "r_hybrid", "label": "是（热内核适合下沉）", "tone": "green"},
+    {"from": "q2", "to": "q3", "label": "否（瓶颈在胶水与分配）", "tone": "blue"},
+    {"from": "q3", "to": "r_lua", "label": "是（JIT 占比稳定高企）", "tone": "green"},
+    {"from": "q3", "to": "anti_mix", "label": "否（未做分支与池化治理）", "tone": "red"}
+  ],
+  "note": "来源：Cloudflare Pingora 2022、Kong atc-router、APISIX 实践与 calc/21.py。"
+}

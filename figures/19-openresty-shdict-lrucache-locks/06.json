@@ -1,0 +1,53 @@
+{
+  "type": "matrix_diff",
+  "title": "共享字典与两种Worker私有缓存的四维开销对照",
+  "subtitle": "按并发锁、序列化成本、10,000 条目元数据与内存倍率横向拆解三种 OpenResty 缓存介质",
+  "badge": "三维横向对比",
+  "width": 1300,
+  "name_col_title": "缓存实现",
+  "name_col_width": 205,
+  "col_weights": [1.1, 1.15, 1.1, 1.0, 1.15],
+  "columns": ["并发锁与一致性", "序列化与 GC 开销", "10k 元数据/槽", "16 Worker 内存", "典型边界与短板"],
+  "rows": [
+    {
+      "name": "ngx.shared.DICT",
+      "subtitle": "mmap + 红黑树 + Slab",
+      "badge": "L2 共享",
+      "tone": "amber",
+      "cells": [
+        "跨进程共享单份；单把 shpool->mutex 串行",
+        "仅存标量/字节串；每次读拷贝 GCstr，超4K加malloc",
+        "固定 68 B 头加 Slab 取整（最小 128 B 槽）",
+        "单份共享（10k x 1 KiB 占 19.53 MiB）",
+        "热读锁争用；混存大小对象引发碎片与无内存"
+      ]
+    },
+    {
+      "name": "resty.lrucache",
+      "subtitle": "3 Lua 哈希表 + FFI 链表",
+      "badge": "L1 通用",
+      "tone": "blue",
+      "cells": [
+        "进程私有零锁；单线程事件循环天然无竞态",
+        "直存 Lua table 与 cdata，热读零拷贝零解码",
+        "1,464.8 KiB（150.0 B/条：32 B 节点 + 3 哈希表）",
+        "16 份副本（10k x 1 KiB 占 179.14 MiB，9.17 倍）",
+        "高频淘汰赋 nil 留墓碑；跨进程需通知失效"
+      ]
+    },
+    {
+      "name": "lrucache.pureffi",
+      "subtitle": "FFI 哈希桶 + 2 Lua 数组",
+      "badge": "L1 紧凑",
+      "tone": "green",
+      "cells": [
+        "进程私有零锁；JIT 友好，无 Lua 表重哈希",
+        "直存任意 Lua 对象；字符串键指针 CRC32 散列",
+        "675.1 KiB（69.1 B/条：40 B 节点 + 桶 + 2 数组）",
+        "16 份副本；高淘汰率下无哈希墓碑膨胀",
+        "非字串键需先转字串；仍限于单进程视野"
+      ]
+    }
+  ],
+  "note": "数据依据 lua-nginx-module v0.10.31、lua-resty-lrucache v0.15 与 calc/19.py 复算结果。"
+}

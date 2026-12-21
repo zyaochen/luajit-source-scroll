@@ -1,0 +1,75 @@
+{
+  "type": "log_tape",
+  "title": "共享字典节点以68字节固定头拼接变长键值落入页块",
+  "subtitle": "LP64 下 rbtree 与 shdict 节点在 color 字段侵入式重叠，叠加 2 的幂 Slab 分级形成容量悬崖",
+  "badge": "LP64 内存剖面",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "面板 A · 侵入式节点字节布局（总请求长度 = 68 + key_len + value_len）",
+      "callout": "sd = (ngx_http_lua_shdict_node_t *) &node->color 省去二次指针跳转，但 68 B 固定头令极小 KV 也越过 64 B 槽线。",
+      "replicas": [
+        {
+          "label": "rbtree 头",
+          "role": "0..31 B",
+          "tone": "blue",
+          "entries": [
+            { "idx": 1, "term": "0..7 B", "cmd": "key (CRC32)", "state": "committed" },
+            { "idx": 2, "term": "8..15 B", "cmd": "*left", "state": "committed" },
+            { "idx": 3, "term": "16..23 B", "cmd": "*right", "state": "committed" },
+            { "idx": 4, "term": "24..31 B", "cmd": "*parent", "state": "committed" }
+          ]
+        },
+        {
+          "label": "shdict 元数据",
+          "role": "32..67 B",
+          "tone": "purple",
+          "entries": [
+            { "idx": 5, "term": "32..35 B", "cmd": "color|type|klen", "state": "committed" },
+            { "idx": 6, "term": "36..39 B", "cmd": "value_len (u32)", "state": "committed" },
+            { "idx": 7, "term": "40..47 B", "cmd": "expires (ms)", "state": "committed" },
+            { "idx": 8, "term": "48..63 B", "cmd": "lru queue (16 B)", "state": "committed" },
+            { "idx": 9, "term": "64..67 B", "cmd": "user_flags (u32)", "state": "committed" }
+          ]
+        },
+        {
+          "label": "柔性数据区",
+          "role": "68..N B",
+          "tone": "green",
+          "entries": [
+            { "idx": 10, "term": "68..68+k", "cmd": "data[0..klen-1] 键", "state": "normal" },
+            { "idx": 11, "term": "68+k..N", "cmd": "值字节 / double / u8", "state": "normal" }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "面板 B · Nginx 4 KiB 页 Slab 向上取整悬崖（calc/19.py 实算）",
+      "callout": "跨过 128 B、2,048 B 与 4,096 B 三条硬门槛时，仅多 1 B 载荷就会令单条内存占用直接翻倍，超 4 KiB 更需连续空闲页。",
+      "replicas": [
+        {
+          "label": "小对象阶梯",
+          "role": "<= 2048 B",
+          "tone": "teal",
+          "entries": [
+            { "idx": 1, "term": "1B+8B=77B", "cmd": "128 B 槽 (废39.8%)", "state": "normal" },
+            { "idx": 2, "term": "16B+44B=128B", "cmd": "128 B 槽 (废0%)", "state": "committed" },
+            { "idx": 3, "term": "16B+45B=129B", "cmd": "256 B 槽 (废49.6%)", "state": "conflict" },
+            { "idx": 4, "term": "32B+1948B", "cmd": "2048 B 槽 (废0%)", "state": "committed" }
+          ]
+        },
+        {
+          "label": "整页与跨页",
+          "role": "> 2048 B",
+          "tone": "red",
+          "entries": [
+            { "idx": 5, "term": "32B+1949B", "cmd": "4096 B 整页 (废50%)", "state": "conflict" },
+            { "idx": 6, "term": "32B+4000B", "cmd": "8192 B 双连续页", "state": "conflict" },
+            { "idx": 7, "term": "碎片场景", "cmd": "剩18MiB单页仍无内存", "state": "ghost" }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "依据 lua-nginx-module v0.10.31 ngx_http_lua_shdict.{h,c}、nginx 1.31.10 ngx_slab.c 与 calc/19.py 验证。"
+}
