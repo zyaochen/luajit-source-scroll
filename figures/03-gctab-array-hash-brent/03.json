@@ -1,0 +1,46 @@
+{
+  "type": "log_tape",
+  "title": "Brent 挪移占坑非主位节点把满载最长链压低一半",
+  "subtitle": "lj_tab_newkey 发现目标槽被外链节点占坑时先搬离占坑者（hsize=4，calc/03.py 实测对照）",
+  "badge": "散列纸带",
+  "width": 1160,
+  "panels": [
+    {
+      "label": "(a) 插入前：键 A 主位=1；键 B 哈希同为 1，借 freetop 落在槽 3（非主位），链为 1->3",
+      "replicas": [
+        {
+          "label": "Hash[0..3]",
+          "role": "freetop=3",
+          "icon": "server",
+          "tone": "amber",
+          "entries": [
+            {"idx": 0, "cmd": "FREE", "state": "ghost"},
+            {"idx": 1, "cmd": "A (mp=1)->3", "state": "committed"},
+            {"idx": 2, "cmd": "FREE <-ft", "state": "ghost"},
+            {"idx": 3, "cmd": "B (mp=1)", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "新键 C 哈希到主位 3：槽 3 已被 B 占据，但 hashkey(B)=1 != 3（B 是非主位占坑者）"
+    },
+    {
+      "label": "(b) Brent 挪移后：B 迁至 freetop 槽 2 并改写前驱 A.next=2；C 直接独占主位 3",
+      "replicas": [
+        {
+          "label": "Hash[0..3]",
+          "role": "freetop=2",
+          "icon": "crown",
+          "tone": "green",
+          "entries": [
+            {"idx": 0, "cmd": "FREE", "state": "ghost"},
+            {"idx": 1, "cmd": "A (mp=1)->2", "state": "committed"},
+            {"idx": 2, "cmd": "B (mp=1)", "state": "committed"},
+            {"idx": 3, "cmd": "C (mp=3)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "1,024 槽满载（50 轮模拟，calc/03.py）：Brent 均值 1.495 跳 / 主位命中 63.5% / 最长链 8；朴素法 1.716 跳 / 50.1% / 最长链 18"
+    }
+  ],
+  "note": "来源：LuaJIT v2.1 src/lj_tab.c:436-509（lj_tab_newkey）与 calc/03.py 50 轮模拟。"
+}

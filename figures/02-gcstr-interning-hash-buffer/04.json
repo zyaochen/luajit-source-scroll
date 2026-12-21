@@ -1,0 +1,28 @@
+{
+  "type": "state_machine",
+  "title": "单桶碰撞超 32 链触发位 0 标记切至密哈希",
+  "subtitle": "仅对遭受碰撞攻击的热桶按需升档至线性密哈希，其余低碰撞桶保持 O(1) 稀疏快路径",
+  "badge": "抗碰撞状态机",
+  "width": 1160,
+  "row_height": 172,
+  "states": [
+    {"id": "sparse", "label": "稀疏快路径", "sub": "桶头 bit0=0，hash_sparse 常数采样", "row": 0, "col": 0, "tone": "green", "icon": "bolt"},
+    {"id": "rehash", "label": "触发单桶重哈希", "sub": "coll > 32，置桶头 bit0=1 与 second=1", "row": 0, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "dense", "label": "密哈希双跳路径", "sub": "命中 bit0=1 桶，重算 hash_dense", "row": 1, "col": 1, "tone": "blue", "icon": "server"},
+    {"id": "revert", "label": "扩容回退判定", "sub": "lj_str_resize 复算主链长 <= 32", "row": 1, "col": 0, "tone": "amber", "icon": "clock"}
+  ],
+  "transitions": [
+    {"from": "sparse", "to": "rehash", "label": "遍历单桶 coll > LJ_STR_MAXCOLL(32)", "tone": "red", "curve": -18},
+    {"from": "rehash", "to": "dense", "label": "全链重算 hash_dense 并置 hashalg=1", "tone": "blue", "curve": 24},
+    {"from": "dense", "to": "revert", "label": "驻留表扩容/缩容触发 lj_str_resize", "tone": "amber", "curve": -18},
+    {"from": "revert", "to": "sparse", "label": "主链长 <= 32，复原 hashalg=0", "tone": "green", "curve": -24},
+    {"from": "revert", "to": "dense", "label": "主链长仍 > 32，保留 bit0=1", "tone": "red", "style": "dashed", "curve": 36}
+  ],
+  "guards_title": "抗 HashDoS 安全护栏（LUAJIT_SECURITY_STRHASH=1）",
+  "guards": [
+    "均匀分布负载 1.0 下单桶链长 > 32 概率仅 4.37e-38（Poisson 尾概率），常规业务零误触发",
+    "GCstr 8 B 对齐使桶头指针最低位恒为 0，gc_sweepstr 与重链均用 (u & 1) 保留二级标记位",
+    "表键查找不用 s->hash 而用随机化 s->sid（LUAJIT_SECURITY_STRID=1 每 <255 串重播种），隔离表侧碰撞"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_str.c:76-263、src/lj_arch.h:748-761 与 calc/02.py。"
+}

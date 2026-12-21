@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "值表示四代演进：8字节NaN装箱突破2GiB墙",
+  "subtitle": "从 Lua 5.1 16 字节联合体到 LuaJIT GC64 128 TiB 与 64 位分段 Lightuserdata",
+  "badge": "演进链",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "基线 · Lua 5.1",
+      "title": "16 字节标签联合体",
+      "problem": "动态类型值需同时承载 8 B 指针/浮点与 4 B 类型标签",
+      "breakthrough": "struct { Value; int tt; } 语义直白且平台无关",
+      "new_pain": "64 位对齐膨胀至 16 B，单条 64 B 缓存行仅容 4 槽",
+      "tone": "slate"
+    },
+    {
+      "era": "破局 · !LJ_GC64",
+      "title": "8 字节 NaN 装箱 + 32 位引用",
+      "problem": "16 B TValue 让栈帧与数组带宽翻倍，制约 JIT 速度",
+      "breakthrough": "借 IEEE 754 静默 NaN 高 32 位存 itype，缓存密度翻倍",
+      "new_pain": "x64 指针锁死低 31 位（2 GiB），Linux MAP_32BIT 仅 1 GiB",
+      "tone": "amber"
+    },
+    {
+      "era": "扩容 · LJ_GC64",
+      "title": "13+4+47 位宽指针装箱",
+      "problem": "高并发网关 Worker 与 macOS Catalina 撞碎低 2 GiB 墙",
+      "breakthrough": "高 13 位全 1 + 4 位标签 + 47 位指针，上限扩至 128 TiB",
+      "new_pain": "栈帧升至双槽 LJ_FR2，GC64 带来约 5% 整体性能税",
+      "tone": "blue"
+    },
+    {
+      "era": "补全 · 2020+",
+      "title": "64 位分段 Lightuserdata",
+      "problem": "ARM64 48/52 位 VA 让外部 C 指针越过 47 位载荷报错",
+      "breakthrough": "8 位段号 + 39 位偏移映射 255×512 GiB 稀疏全 64 位地址",
+      "new_pain": "单 VM 最多 255 段，第 256 段触发 LJ_ERR_BADLU",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "单数模路线（x86-64 默认）",
+      "detail": "LJ_DUALNUM=0，所有 Lua 数值统一 double，JIT 按需窄化 int32",
+      "tone": "teal"
+    },
+    {
+      "title": "双数模路线（ARM64 / ARM / MIPS）",
+      "detail": "LJ_DUALNUM=1，解释器直存 int32 避开整型转浮点税，需防 tvisnan 误判",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "无论非 GC64 还是 GC64，LuaJIT 始终把 TValue 死守在 8 字节与 Node 死守在 24 字节，以换取 2 倍缓存行密度。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：Lua 5.1 lobject.h、LuaJIT b82d612fe6 src/lj_obj.h / src/lj_arch.h / src/lj_udata.c、LuaJIT#924 与 calc/01.py。"
+}

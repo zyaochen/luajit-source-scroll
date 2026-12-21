@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "数组 8 字节与哈希 24 字节的 3 倍差决定分界阈值",
+  "subtitle": "LuaJIT bestasize 以 2*sum > 2^b（相对 2^(b+1) 超 25%）划界，而非 Lua 5.1 的 50%",
+  "badge": "内存与分界对照",
+  "width": 1160,
+  "name_col_width": 196,
+  "name_col_title": "工作负载场景",
+  "columns": ["数组段 asize", "哈希段 hsize", "总内存与单键成本", "工程结论"],
+  "rows": [
+    {
+      "name": "513 键分布于 1..2048",
+      "subtitle": "密度 25.05%（刚过线）",
+      "badge": "数组胜出",
+      "tone": "green",
+      "cells": [
+        "asize = 2,049（16,392 B）",
+        "hsize = 0（指向 nilnode）",
+        "16,456 B（32.08 B/键）",
+        "比纯哈希 24,640 B 省 33.2%，且支持 AREF"
+      ]
+    },
+    {
+      "name": "512 键分布于 1..2048",
+      "subtitle": "密度 25.00%（卡线失败）",
+      "badge": "退回哈希",
+      "tone": "amber",
+      "cells": [
+        "asize = 3（24 B）",
+        "hsize = 512（12,288 B）",
+        "12,376 B（24.17 B/键）",
+        "2*512 不大于 1024，少 1 键即整体迁入哈希"
+      ]
+    },
+    {
+      "name": "稀疏表 {[1], [100000]}",
+      "subtitle": "跨 10 万下标仅 2 键",
+      "badge": "防膨胀",
+      "tone": "blue",
+      "cells": [
+        "asize = 3（24 B）",
+        "hsize = 2（48 B）",
+        "136 B（68.00 B/键）",
+        "高下标落入哈希，不会分配 800 KiB 连续数组"
+      ]
+    },
+    {
+      "name": "顺序插 1..1024（空表 {}）",
+      "subtitle": "无预分配动态增长",
+      "badge": "10 次扩容",
+      "tone": "red",
+      "cells": [
+        "0->3->5->...->1,025",
+        "hsize = 0",
+        "累计分配 16,448 B",
+        "table.new(1024,0) 一次 8,200 B，0 次 rehash"
+      ]
+    },
+    {
+      "name": "顺序插 100 字符串键（{}）",
+      "subtitle": "纯字典无预分配",
+      "badge": "7 次扩容",
+      "tone": "purple",
+      "cells": [
+        "asize = 0",
+        "0->2->4->...->128",
+        "累计 254 Node（6,096 B）",
+        "产生 126 次重插；table.new(0,100) 仅 3,072 B"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT v2.1 src/lj_tab.c:294-369（countint/bestasize/rehashtab）与 calc/03.py 精确复算。"
+}

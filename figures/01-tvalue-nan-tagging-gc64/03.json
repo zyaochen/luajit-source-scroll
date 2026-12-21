@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "NaN信任边界流转：API清洗而FFI直读零规范化",
+  "subtitle": "不同入口进入 TValue 的 NaN 位模式清洗策略决定了是否可能伪造内部对象标签",
+  "badge": "信任边界",
+  "width": 1160,
+  "row_height": 176,
+  "states": [
+    {"id": "ext", "label": "外部双精度浮点", "sub": "可能含任意非规范 NaN 载荷", "row": 0, "col": 0, "tone": "amber", "icon": "bolt"},
+    {"id": "clean", "label": "安全清洗入口", "sub": "lua_pushnumber / string.buffer / trace_exit_regs", "row": 0, "col": 1, "tone": "green", "icon": "server"},
+    {"id": "canon", "label": "规范静默 NaN", "sub": "0xfff8000000000000 (itype < LJ_TISNUM)", "row": 0, "col": 2, "tone": "blue", "icon": "crown"},
+    {"id": "raw", "label": "零清洗直写入口", "sub": "FFI lj_cconv_tv_ct / bcread_ktabk", "row": 1, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "forged", "label": "标签碰撞风险态", "sub": "如 0xfffa0000deadbeef 伪装 LJ_TTAB", "row": 1, "col": 2, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "ext", "to": "clean", "label": "C API / 反序列化", "tone": "green", "curve": -16},
+    {"from": "clean", "to": "canon", "label": "tvisnan / !tvisnum -> setnanV", "tone": "blue", "curve": -16},
+    {"from": "ext", "to": "raw", "label": "FFI 结构体 / 未校验字节码", "tone": "red", "curve": 24},
+    {"from": "raw", "to": "forged", "label": "无 setnanV（仅 debug 断言）", "tone": "red", "style": "dashed", "curve": 16}
+  ],
+  "guards_title": "NaN 防护不变量（src/lj_api.c:627 / lj_cconv.c:398 / lj_tab.c:549）",
+  "guards": [
+    "硬件 FPU 运算仅产生规范 NaN（0xfff8000000000000），表键写入时 lj_tab_set 额外以 tvisnan 拦截并报 LJ_ERR_NANIDX",
+    "FFI 读取外部 C 内存或未初始化 double 数组跳过规范化，生产网关宜在 C/FFI 边界自行清零或过滤非规范 NaN"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_api.c:624-630、src/lj_cconv.c:396-400、src/lj_serialize.c:358、src/lj_bcread.c:191-193 与 calc/01.py。"
+}

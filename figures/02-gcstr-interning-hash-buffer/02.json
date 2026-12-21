@@ -1,0 +1,60 @@
+{
+  "type": "log_tape",
+  "title": "GCstr 头部占 24 B 且按 4 B 对齐清零",
+  "subtitle": "GC64 下头部固定 24 B，载荷按 ((len+4)&~3) 向上取 4 B 倍数以支撑 32 位步进比较",
+  "badge": "内存剖面",
+  "width": 1220,
+  "panels": [
+    {
+      "label": "(a) GCstr 头部 24 B 布局（LJ_GC64=1，偏移 0..23，零填充空洞）",
+      "replicas": [
+        {
+          "label": "GCstr Head",
+          "role": "24 B",
+          "icon": "server",
+          "tone": "blue",
+          "entries": [
+            {"idx": 0, "cmd": "0..7 nextgc", "state": "committed"},
+            {"idx": 1, "cmd": "8 marked", "state": "committed"},
+            {"idx": 2, "cmd": "9 gct~STR", "state": "committed"},
+            {"idx": 3, "cmd": "10 reserved", "state": "committed"},
+            {"idx": 4, "cmd": "11 hashalg", "state": "committed"},
+            {"idx": 5, "cmd": "12..15 sid", "state": "committed"},
+            {"idx": 6, "cmd": "16..19 hash", "state": "committed"},
+            {"idx": 7, "cmd": "20..23 len", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "表键查表用 sid（随机 String ID），驻留表查重用 hash，词法关键字用 reserved，GC 链与哈希链共用 nextgc"
+    },
+    {
+      "label": "(b) 载荷紧贴尾部：lj_str_size(len) = 24 + ((len+4) & ~3)（例：len=3 vs len=4）",
+      "replicas": [
+        {
+          "label": "len = 3 (GET)",
+          "role": "28 B",
+          "icon": "bolt",
+          "tone": "green",
+          "entries": [
+            {"idx": 0, "cmd": "0..23 头24B", "state": "committed"},
+            {"idx": 1, "cmd": "24..26 GET", "state": "normal"},
+            {"idx": 2, "cmd": "27 \\0 (1B)", "state": "ghost"}
+          ]
+        },
+        {
+          "label": "len = 4 (POST)",
+          "role": "32 B",
+          "icon": "bolt",
+          "tone": "amber",
+          "entries": [
+            {"idx": 0, "cmd": "0..23 头24B", "state": "committed"},
+            {"idx": 1, "cmd": "24..27 POST", "state": "normal"},
+            {"idx": 2, "cmd": "28..31 4x\\0", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "分配时先将末尾 4 B 对齐字置零：既保 C 字符串 \\0 终结，又允许 lj_str_cmp 每次读 4 B 越界至 len+3 无未定义读"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_obj.h:306-313、src/lj_str.h:29、src/lj_str.c:19-39 与 calc/02.py。"
+}

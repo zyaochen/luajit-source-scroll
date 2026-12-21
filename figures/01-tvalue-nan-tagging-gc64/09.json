@@ -1,0 +1,49 @@
+{
+  "type": "matrix_diff",
+  "title": "三类TValue线上事故对照：从2GiB墙到整数误判",
+  "subtitle": "三起真实公开事故分别击中非 GC64 寻址上限、47 位载荷边界与 DUALNUM 标签重叠",
+  "badge": "事故对照",
+  "width": 1200,
+  "name_col_width": 190,
+  "name_col_title": "公开事故",
+  "columns": ["受影响项目", "触发位域机制", "线上报错或退化症状", "根治方案"],
+  "rows": [
+    {
+      "name": "5.1 低 2 GiB 枯竭",
+      "subtitle": "2014–2019",
+      "badge": "!LJ_GC64",
+      "tone": "amber",
+      "cells": [
+        "OpenResty / Cloudflare / macOS Catalina",
+        "非 GC64 31 位 GCRef 与 Linux MAP_32BIT 1 GiB 窗口",
+        "宿主机余大量内存仍 PANIC: not enough memory",
+        "全线切换 LJ_GC64 默认模式（OpenResty 1.15.8.1 / 上游 bd00094c）"
+      ]
+    },
+    {
+      "name": "5.2 48 位指针崩溃",
+      "subtitle": "2017–2020",
+      "badge": "47位载荷",
+      "tone": "red",
+      "cells": [
+        "Kubernetes ingress-nginx / OpenResty / Tarantool",
+        "ARM64 48 位 VA 外部指针越过 Lightuserdata 47 位上限",
+        "启动即 PANIC: bad light userdata pointer",
+        "上游 e9af1abe 引入 8+39 位分段表 lj_lightud_intern（255 段）"
+      ]
+    },
+    {
+      "name": "5.3 DUALNUM 误判",
+      "subtitle": "2026-02",
+      "badge": "NaN重叠",
+      "tone": "purple",
+      "cells": [
+        "LuaJIT v2.1 ARM64 / Apple Silicon（LuaJIT#1438）",
+        "整型 TValue 标签 0xfff90000 裸读为 double 恒满足 tvisnan",
+        "所有 for 循环中止报 guard would always fail，JIT 瘫痪",
+        "提交 1c3b5a4d 为每处 tvisnan/tvismzero 补齐前置 tvisnum 守卫"
+      ]
+    }
+  ],
+  "note": "来源：OpenResty 2019 博客、cloudflare/luajit-mm、ingress-nginx#2802、lua-nginx-module#1152、LuaJIT#521/#1438。"
+}

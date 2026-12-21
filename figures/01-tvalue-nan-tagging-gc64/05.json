@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "DUALNUM数值判定：缺tvisnum将误伤整数",
+  "subtitle": "按目标架构与 C 代码语义选择正确宏，避免把 LJ_DUALNUM 整型标签当成 IEEE 754 NaN",
+  "badge": "宏选型树",
+  "width": 1180,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "要判断的是任意 Lua 数值（含整型与双精度浮点）吗？"},
+    {"id": "o_number", "kind": "recommend", "label": "用 tvisnumber(o) + numberVnum/numberVint", "detail": "判定 itype(o) <= LJ_TISNUM，兼容单数模与双数模全平台", "tone": "green"},
+    {"id": "q2", "kind": "question", "label": "需要区分存储态为 32 位整型还是双精度浮点吗？"},
+    {"id": "o_int", "kind": "recommend", "label": "先判 tvisint(o)，其余数值走 tvisnum(o)", "detail": "LJ_DUALNUM=1 时整型 itype==LJ_TISNUM，浮点严格 < LJ_TISNUM", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "要检测该 TValue 是否为浮点 NaN 或负零 -0.0？"},
+    {"id": "o_nan", "kind": "recommend", "label": "组合守卫：tvisnum(o) && tvisnan(o)", "detail": "先排除整型与非数值标签，再以 o->n != o->n 判 NaN", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：直接对未知 TValue 调 tvisnan(o)", "detail": "ARM64/DUALNUM 下整型 1 位模式为 0xfff9000000000001，直接判真（LuaJIT#1438）", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_number", "label": "是（通用数值）", "tone": "green"},
+    {"from": "q1", "to": "q2", "label": "否（需细粒度）", "tone": "blue"},
+    {"from": "q2", "to": "o_int", "label": "是（快路径分流）", "tone": "blue"},
+    {"from": "q2", "to": "q3", "label": "否（查特殊浮点）", "tone": "teal"},
+    {"from": "q3", "to": "o_nan", "label": "安全写法", "tone": "teal"},
+    {"from": "o_nan", "to": "warn", "label": "漏写前置守卫", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_obj.h:805-824、src/lj_record.c:531-534、LuaJIT#1438 与 calc/01.py。"
+}

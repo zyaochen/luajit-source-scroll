@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "64位VA分区圈选：GC64驻留低47位128TiB",
+  "subtitle": "不同地址区间对应非 GC64、GC64 托管堆、FFI 原生指针与内核高位空间的安全边界",
+  "badge": "地址域圈选",
+  "width": 1160,
+  "body_height": 480,
+  "nodes": [
+    {"id": "low1g", "label": "0..1 GiB", "tag": "MAP_32BIT", "angle": -90, "tone": "amber", "icon": "server"},
+    {"id": "low2g", "label": "1..2 GiB", "tag": "probe 补齐", "angle": -18, "tone": "amber", "icon": "bolt"},
+    {"id": "low47", "label": "2 GiB..128 TiB", "tag": "47位 GC64", "angle": 54, "tone": "blue", "icon": "crown"},
+    {"id": "va48", "label": "128..256 TiB", "tag": "ARM64 48位", "angle": 126, "tone": "red", "icon": "crash"},
+    {"id": "va56", "label": "LA57 / 52位", "tag": "仅FFI/分段LU", "angle": 198, "tone": "purple", "icon": "clock"}
+  ],
+  "groups": [
+    {"label": "!LJ_GC64 合法域（2 GiB）", "members": ["low1g", "low2g"], "tone": "amber"},
+    {"label": "LJ_GC64 托管堆域（低 47 位 128 TiB）", "members": ["low1g", "low2g", "low47"], "tone": "blue"}
+  ],
+  "edges": [
+    {"from": "low1g", "to": "low2g", "label": "mmap_probe 兜底", "tone": "amber", "curve": 14},
+    {"from": "low2g", "to": "low47", "label": "开启 GC64 扩 65536倍", "tone": "blue", "curve": 16},
+    {"from": "va48", "to": "low47", "label": "ARM64 须 hint 压回", "tone": "red", "dashed": true, "curve": -18}
+  ],
+  "side_notes": [
+    {
+      "title": "内核协同护栏",
+      "text": "Linux x86-64 五级页表（LA57）默认不分配超 47 位地址，专为保护 NaN 装箱与指针标记 VM；ARM64 48 位 VA 则由 lj_alloc 探测与 NOMOVE 守卫。",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：LuaJIT src/lj_def.h:49-53,107-110、src/lj_alloc.c:101-114、Linux 内核 5level-paging / arm64 memory 文档与 calc/01.py。"
+}

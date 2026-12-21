@@ -1,0 +1,33 @@
+{
+  "type": "spacetime",
+  "title": "清零单个中间键让二分长度从 7 骤降至 2",
+  "subtitle": "lj_tab_len 仅保证返回任意非 nil 到 nil 边界；asize=9 时改动 t[4] 直接切换二分方向",
+  "badge": "二分时序",
+  "width": 1140,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "caller", "label": "Lua #t 调用", "role": "OP_LEN / ALEN", "tone": "blue", "icon": "bolt"},
+    {"id": "case_a", "label": "表 A (t[4]=40)", "role": "asize=9, arr[8]=nil", "tone": "green", "icon": "server"},
+    {"id": "case_b", "label": "表 B (t[4]=nil)", "role": "仅清 1 槽, 6/7 仍在", "tone": "red", "icon": "crash"},
+    {"id": "slow", "label": "表 C (慢路径)", "role": "arr[4]=4 + 哈希{5,6,8}", "tone": "amber", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "case_a", "t": 1.8, "kind": "dot", "label": "mid=4(40)->lo=4", "tone": "green"},
+    {"node": "case_a", "t": 3.4, "kind": "dot", "label": "mid=6(60)->lo=6", "tone": "green"},
+    {"node": "case_a", "t": 5.0, "kind": "dot", "label": "mid=7(70)->返回 7", "tone": "green"},
+    {"node": "case_b", "t": 6.4, "kind": "dot", "label": "mid=4(nil)->hi=4", "tone": "red"},
+    {"node": "case_b", "t": 7.8, "kind": "dot", "label": "mid=2(20)->mid=3(nil)", "tone": "red"},
+    {"node": "slow", "t": 9.2, "kind": "dot", "label": "倍增 hi=5->10 二分得 6", "tone": "amber"}
+  ],
+  "messages": [
+    {"from": "caller", "to": "case_a", "t1": 0.6, "t2": 1.4, "label": "lj_tab_len(A) lo=0,hi=8", "mono": true, "tone": "green"},
+    {"from": "case_a", "to": "caller", "t1": 5.2, "t2": 5.8, "label": "return 7 (跳过 3/5 空洞)", "mono": true, "tone": "green"},
+    {"from": "caller", "to": "case_b", "t1": 5.9, "t2": 6.3, "label": "lj_tab_len(B) lo=0,hi=8", "mono": true, "tone": "red"},
+    {"from": "case_b", "to": "caller", "t1": 8.0, "t2": 8.6, "label": "return 2 (丢失 t[6..7])", "mono": true, "tone": "red", "dashed": true},
+    {"from": "caller", "to": "slow", "t1": 8.7, "t2": 9.1, "label": "tab_len_slow(C, hi=4)", "mono": true, "tone": "amber"}
+  ],
+  "callouts": [
+    {"node": "case_b", "t": 7.0, "text": "防坑：数组槽有空洞时用 ngx.null 占位或显式维护长度字段 n，切勿依赖 #t。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：LuaJIT v2.1 src/lj_tab.c:630-671（lj_tab_len / tab_len_slow）与 calc/03.py。"
+}

@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "双层 ARX、SipHash 与 CRC32 路线对照",
+  "subtitle": "主流运行时应对 HashDoS 的五条技术路径：吞吐、最坏复杂度与工程边界取舍",
+  "badge": "哈希对照",
+  "width": 1180,
+  "name_col_width": 200,
+  "name_col_title": "哈希路线",
+  "columns": ["常态时间复杂度", "种子与防碰撞机制", "最坏碰撞行为", "工程取舍与现状"],
+  "rows": [
+    {
+      "name": "LuaJIT 2.0 稀疏哈希",
+      "subtitle": "历史版本",
+      "badge": "已淘汰",
+      "tone": "slate",
+      "cells": [
+        "O(1) 仅采样 4 个位置",
+        "无随机种子，完全确定性",
+        "15-17 B 即离线构造碰撞链，退化 O(N)",
+        "仅适合完全可信的本地脚本环境"
+      ]
+    },
+    {
+      "name": "LuaJIT 2.1 双层 ARX",
+      "subtitle": "hash_sparse + hash_dense",
+      "badge": "当前默认",
+      "tone": "blue",
+      "cells": [
+        "常态 O(1)，热桶升档 O(len)",
+        "OS 64 位 seed + 链超 32 切 12 B 步进密哈希",
+        "单桶至多 528 次比对即重哈希打散",
+        "非密码学但无长串拖累，Mike Pall 2020 定型"
+      ]
+    },
+    {
+      "name": "SipHash-1-3 / 2-4",
+      "subtitle": "CPython PEP 456 / Rust",
+      "badge": "密码学 PRF",
+      "tone": "green",
+      "cells": [
+        "恒定 O(len) 逐 8 B 压缩",
+        "128 位密钥 ARX 伪随机函数",
+        "抗已知密钥外的任意自适应碰撞构造",
+        "短串与无 SIMD 32 位机成本高于稀疏哈希"
+      ]
+    },
+    {
+      "name": "OpenResty SSE4.2 CRC32",
+      "subtitle": "lj_str_hash.c",
+      "badge": "已禁用",
+      "tone": "red",
+      "cells": [
+        "O(1) 硬件指令采样 <=128 B",
+        "曾用 getpid/time 弱随机位置采样",
+        "CVE-2024-39702 与 #60 步长漏扫致 CPU 100%",
+        "2024 dc397b66e6 置 if(0) 回退上游双层 ARX"
+      ]
+    },
+    {
+      "name": "LuaJIT 表键 StrID",
+      "subtitle": "s->sid 散列",
+      "badge": "表键解耦",
+      "tone": "purple",
+      "cells": [
+        "O(1) 查表直接读 32 位 sid",
+        "TW223 PRNG 每 <255 串重播种随机 ID",
+        "驻留表与 GCtab 碰撞彼此隔离",
+        "解释了为何 2.1 pairs 遍历序跨进程变化"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_str.c、src/lj_tab.h:42、openresty/luajit2 dc397b66e6 与 PEP 456。"
+}

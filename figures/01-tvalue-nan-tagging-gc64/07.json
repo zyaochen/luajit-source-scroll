@@ -1,0 +1,70 @@
+{
+  "type": "log_tape",
+  "title": "Lightuserdata分段：8位段号配39位偏移",
+  "subtitle": "lj_lightud_intern 把任意 64 位 C 指针拆成高 25 位查段表 + 低 39 位直存，无损穿过 47 位载荷",
+  "badge": "分段剖面",
+  "width": 1200,
+  "panels": [
+    {
+      "label": "(a) 输入 64 位 C 指针（以 ARM64 48 位地址 0x0000_ffff_b7a0_b010 为例）按 25+39 位切分",
+      "replicas": [
+        {
+          "label": "原始 C 指针",
+          "role": "64-bit void*",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 63, "cmd": "hi25=0x1ff", "state": "committed"},
+            {"idx": 2, "term": 38, "cmd": "ofs_hi=0x7f", "state": "committed"},
+            {"idx": 3, "term": 31, "cmd": "lo32=b7a0b010", "state": "committed"}
+          ]
+        },
+        {
+          "label": "段表 segmap[]",
+          "role": "最多 255 段 (1 KiB)",
+          "icon": "crown",
+          "tone": "purple",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "0x0000ff80", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "0x000dca80", "state": "committed"},
+            {"idx": 3, "term": 255, "cmd": "保留防冲突", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "lightudup(p) 将高 25 位左移 7 位存入 uint32_t segmap[seg]；第 255 段留空防撞 LJ_KEYINDEX=0xfffe7fff"
+    },
+    {
+      "label": "(b) 编码进 GC64 TValue（0xfffe_007f_b7a0_b010）并在 lightudV 中单次查表还原全 64 位地址",
+      "replicas": [
+        {
+          "label": "TValue 槽位",
+          "role": "LJ_TLIGHTUD (~3)",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 63, "cmd": "0xfff8(13b)", "state": "committed"},
+            {"idx": 2, "term": 50, "cmd": "1100(~3)", "state": "committed"},
+            {"idx": 3, "term": 46, "cmd": "seg=0(8b)", "state": "committed"},
+            {"idx": 4, "term": 38, "cmd": "ofs(39b)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "lightudV 还原",
+          "role": "segmap<<32 | ofs",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 63, "cmd": "segmap[0]<<32", "state": "committed"},
+            {"idx": 2, "term": 38, "cmd": "| ofs -> 还原", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "单 VM 最多覆盖 255×512 GiB = 127.5 TiB 稀疏区间；第 256 个新段触发 LJ_ERR_BADLU"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_obj.h:288-298,841-860、src/lj_udata.c:37-61 与 calc/01.py。"
+}

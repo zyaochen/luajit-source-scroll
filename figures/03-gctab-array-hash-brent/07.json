@@ -1,0 +1,85 @@
+{
+  "type": "matrix_diff",
+  "title": "OpenResty 扩展函数全部可编译但扫描复杂度迥异",
+  "subtitle": "对照上游 LuaJIT 与 openresty/luajit2 v2.1-20261117 的源码实现、JIT IR 与语义陷阱",
+  "badge": "API 对照矩阵",
+  "width": 1160,
+  "name_col_width": 176,
+  "name_col_title": "函数名",
+  "columns": ["归属分支与底层函数", "时间复杂度", "JIT 录制 IR", "易忽略边界"],
+  "rows": [
+    {
+      "name": "table.new(a, h)",
+      "subtitle": "预分配双段",
+      "badge": "上游内置",
+      "tone": "blue",
+      "cells": [
+        "LuaJIT / lj_tab_new_ah",
+        "O(a + 2^hbits) 清零",
+        "常量且 a<32,767 发 IR_TNEW（可下沉）",
+        "a>0 实际分配 a+1；a>=32,767 退回 C 调用"
+      ]
+    },
+    {
+      "name": "table.clear(t)",
+      "subtitle": "清槽留容",
+      "badge": "上游内置",
+      "tone": "teal",
+      "cells": [
+        "LuaJIT / lj_tab_clear",
+        "O(asize + hmask)",
+        "IRCALL_lj_tab_clear + needsnap",
+        "不缩容也不清 metatable；大表反复清空伤 L1d"
+      ]
+    },
+    {
+      "name": "table.clone(t)",
+      "subtitle": "浅拷贝表",
+      "badge": "OpenResty",
+      "tone": "green",
+      "cells": [
+        "luajit2 / lj_tab_dup_helper",
+        "O(asize + hmask)",
+        "IRCALL_lj_tab_clone",
+        "仅浅拷贝且不复制 metatable；保留原容量"
+      ]
+    },
+    {
+      "name": "table.nkeys(t)",
+      "subtitle": "精确计数",
+      "badge": "OpenResty",
+      "tone": "purple",
+      "cells": [
+        "luajit2 / lj_tab_nkeys",
+        "O(asize + hmask)",
+        "IRCALL_lj_tab_nkeys",
+        "双段全扫，大稀疏表高频调用不可当作 O(1)"
+      ]
+    },
+    {
+      "name": "table.isempty(t)",
+      "subtitle": "判空短路",
+      "badge": "OpenResty",
+      "tone": "amber",
+      "cells": [
+        "luajit2 / lj_tab_isempty",
+        "最好 O(1)，空表 O(asize+hmask)",
+        "IRCALL + 布尔特化 Guard",
+        "替代 next(t)==nil 且不会触发 NYI 中止"
+      ]
+    },
+    {
+      "name": "table.isarray(t)",
+      "subtitle": "判纯数组",
+      "badge": "OpenResty",
+      "tone": "red",
+      "cells": [
+        "luajit2 / lj_tab_isarray",
+        "O(hmask + 1) 不扫数组",
+        "IRCALL + 布尔特化 Guard",
+        "不检查 nil 空洞，负整数与 0 键仍返回 true"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT v2.1 与 openresty/luajit2 v2.1-20261117 src/lj_tab.c、src/lib_table.c、src/lj_ffrecord.c。"
+}

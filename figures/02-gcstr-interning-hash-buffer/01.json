@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "LuaJIT 字符串演进：双层抗碰撞与零拷贝缓冲",
+  "subtitle": "从固定稀疏哈希到碰撞自适应双层 ARX，再经 string.buffer 绕开中间驻留风暴",
+  "badge": "演进脉络",
+  "width": 1200,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "LuaJIT 2.0",
+      "title": "固定种子稀疏哈希",
+      "problem": "逐字节哈希长字符串开销过高",
+      "breakthrough": "仅采样首尾与中点常数个字节，O(1) 驻留",
+      "new_pain": "15-17 B 以上可离线构造 HashDoS 碰撞链",
+      "tone": "slate"
+    },
+    {
+      "era": "2020 ff34b48d",
+      "title": "双层 ARX + 随机 StrID",
+      "problem": "密码学哈希拖慢短串，稀疏哈希怕恶意碰撞",
+      "breakthrough": "OS 随机种子 + 链超 32 自动切 hash_dense，表键改用 StrID",
+      "new_pain": "每次拼串仍须驻留并走全局哈希表",
+      "tone": "blue"
+    },
+    {
+      "era": "2021 string.buffer",
+      "title": "可变 FIFO 与 FFI 零拷贝",
+      "problem": "循环拼接触发 O(N^2) 中间 GCstr 分配与 GC 压力",
+      "breakthrough": "SBufExt 支持 COW、reserve/commit 与字典序列化，全线可 JIT",
+      "new_pain": "高频新建不复用曾触发 #872 GC 估算滞后",
+      "tone": "green"
+    },
+    {
+      "era": "2024 CVE-2024-39702",
+      "title": "OpenResty 回归上游哈希",
+      "problem": "SSE4.2 CRC32 分支暴露 HashDoS 与步长缺陷",
+      "breakthrough": "dc397b66e6 置 if(0) 禁用自定义哈希，统一回退双层 ARX",
+      "new_pain": "不可信大报文仍需用缓冲规避无界驻留",
+      "tone": "amber"
+    }
+  ],
+  "branches": [
+    {
+      "title": "不可变标识符（表键 / 常量）",
+      "detail": "走全局驻留 GCstr：享 O(1) 指针相等判等与 StrID 散列",
+      "tone": "blue"
+    },
+    {
+      "title": "可变字节流（报文 / 序列化）",
+      "detail": "走复用 string.buffer + FFI ref/reserve：零中间驻留、零多余拷贝",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "源码事实纠偏",
+      "text": "LuaJIT 2.1 未使用 SipHash：Mike Pall 明确拒绝密码学哈希，改用密钥化稀疏/密双层 ARX。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：LuaJIT/LuaJIT b82d612fe6 src/lj_str.c、lib_buffer.c 与 openresty/luajit2 dc397b66e6。"
+}

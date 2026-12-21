@@ -1,0 +1,32 @@
+{
+  "type": "spacetime",
+  "title": "高 GC 压力下 memo 扩容触发终结器重入打断链表",
+  "subtitle": "还原 openresty/lua-resty-lock#31（2022）：ref_obj 扩容分配撞上 GC，unref_obj 破坏自由链表",
+  "badge": "事故时序",
+  "width": 1140,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "req", "label": "请求协程", "role": "lock:new -> ref_obj", "tone": "blue", "icon": "bolt"},
+    {"id": "memo", "label": "memo 全局表", "role": "memo[0] 自由链表头", "tone": "amber", "icon": "server"},
+    {"id": "gc", "label": "LuaJIT GC", "role": "lj_mem_realloc 触发", "tone": "purple", "icon": "clock"},
+    {"id": "fin", "label": "FFI __gc 终结器", "role": "重入 unref_obj", "tone": "red", "icon": "crash"}
+  ],
+  "events": [
+    {"node": "memo", "t": 2.3, "kind": "dot", "label": "新键触发 rehashtab", "tone": "amber"},
+    {"node": "gc", "t": 3.8, "t2": 5.0, "kind": "gc_pause", "label": "步进 GCSfinalize", "pos": "above", "tone": "purple"},
+    {"node": "memo", "t": 7.1, "kind": "crash", "label": "链表断裂形成孤岛", "tone": "red"},
+    {"node": "memo", "t": 9.1, "kind": "crash", "label": "leak 10k 键/秒 -> overflow", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "req", "to": "memo", "t1": 0.5, "t2": 1.3, "label": "取 ref=#memo+1", "mono": true, "tone": "blue"},
+    {"from": "req", "to": "memo", "t1": 1.5, "t2": 2.1, "label": "memo[ref] = key", "mono": true, "tone": "blue"},
+    {"from": "memo", "to": "gc", "t1": 2.6, "t2": 3.4, "label": "扩容超 gc.threshold", "tone": "purple"},
+    {"from": "gc", "to": "fin", "t1": 4.5, "t2": 5.3, "label": "执行死锁对象 gc_cb", "tone": "red"},
+    {"from": "fin", "to": "memo", "t1": 5.5, "t2": 6.4, "label": "unref_obj 改 memo[0]", "mono": true, "tone": "red", "dashed": true},
+    {"from": "memo", "to": "req", "t1": 7.5, "t2": 8.4, "label": "主路径续写旧 ref", "tone": "red"}
+  ],
+  "callouts": [
+    {"node": "memo", "t": 7.2, "text": "实测日志：keys=46,141 / used=10,001 / unused=0 / leak=36,140，线上撞破表上限报 table overflow。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "来源：openresty/lua-resty-lock Issue #31（2022-07-28，fffonion 生产复现日志）。"
+}

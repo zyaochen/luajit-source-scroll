@@ -1,0 +1,29 @@
+{
+  "type": "decision_tree",
+  "title": "线上字符串选型四问：隔离驻留风暴与哈希退化",
+  "subtitle": "按数据形态、生命周期与信任边界逐层收敛，堵死 O(N^2) 拼接与 HashDoS 入口",
+  "badge": "选型决策",
+  "width": 1220,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "数据是低基数稳定键，还是高频动态字节流？"},
+    {"id": "r_intern", "kind": "recommend", "label": "直接用驻留 GCstr（常量 / 表键）", "detail": "享 O(1) 指针相等与随机 StrID 查表；避免再额外包装缓冲", "tone": "blue"},
+    {"id": "q2", "kind": "question", "label": "是否需在热循环拼装报文或对接 C/FFI 缓冲？"},
+    {"id": "r_sbuf", "kind": "recommend", "label": "模块级复用 string.buffer + FFI ref/reserve", "detail": "单 Worker 复用并调用 reset()；仅需 Lua 串时在出口调一次 get()", "tone": "green"},
+    {"id": "q3", "kind": "question", "label": "是否跨 Worker/进程传输 Lua 结构化表？"},
+    {"id": "r_ser", "kind": "recommend", "label": "分离编/解码缓冲 + 预置 dict / metatable", "detail": "避开 buf:set() 释放写缓冲；高频键用 1-2 B 索引替代原串", "tone": "purple"},
+    {"id": "r_tc", "kind": "recommend", "label": "低频兼容路径可用 table.concat", "detail": "老版本 LuaJIT 或纯 Lua 5.1 依赖场景，配合 table.new 预分配", "tone": "amber"},
+    {"id": "a_cat", "kind": "antipattern", "label": "反模式：循环 .. 拼接或热路径反复 buffer.new()", "detail": "前者触发 O(N^2) 驻留风暴；后者易踩旧版 #872 GC 滞后 OOM", "tone": "red"},
+    {"id": "a_hash", "kind": "antipattern", "label": "反模式：OpenResty <=1.25.3.1 暴露外部长串驻留", "detail": "CVE-2024-39702 与 #60 可打满 CPU，需升至 >=1.25.3.2 回归上游哈希", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "r_intern", "label": "稳定键 / 常量", "tone": "blue"},
+    {"from": "q1", "to": "q2", "label": "动态字节流 / 大报文", "tone": "green"},
+    {"from": "q2", "to": "r_sbuf", "label": "是（高吞吐热路径）", "tone": "green"},
+    {"from": "q2", "to": "q3", "label": "否（结构化对象 / 存量）", "tone": "purple"},
+    {"from": "q3", "to": "r_ser", "label": "需内部二进制编解码", "tone": "purple"},
+    {"from": "q3", "to": "r_tc", "label": "仅低频文本拼接", "tone": "amber"},
+    {"from": "r_sbuf", "to": "a_cat", "label": "误用红线", "tone": "red"},
+    {"from": "r_intern", "to": "a_hash", "label": "安全红线", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6、openresty/luajit2 dc397b66e6、LuaJIT#872 与 OpenResty 1.25.3.2 通告。"
+}

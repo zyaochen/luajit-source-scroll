@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "47位地址守卫时序：探测兜底与ARM64越界拦截",
+  "subtitle": "从 lj_mem_realloc 申请内存到 mmap_probe 线性/随机探测与 ARM64 禁用 mremap 搬移的完整链路",
+  "badge": "分配时序",
+  "width": 1160,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "vm", "label": "LuaJIT VM", "role": "lj_mem_realloc", "tone": "blue", "icon": "server"},
+    {"id": "alloc", "label": "lj_alloc", "role": "mmap_probe / mremap", "tone": "amber", "icon": "bolt"},
+    {"id": "os", "label": "Linux 内核", "role": "48位 VA / mmap", "tone": "slate", "icon": "clock"},
+    {"id": "guard", "label": "checkptr47", "role": "47位范围断言", "tone": "green", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "alloc", "t": 2.9, "t2": 4.4, "kind": "gc_pause", "label": "5次线性+24次PRNG", "pos": "above", "tone": "amber"},
+    {"node": "os", "t": 7.6, "kind": "crash", "label": "旧版MAYMOVE越47位", "tone": "red"},
+    {"node": "guard", "t": 9.4, "kind": "dot", "label": "0x7fffffffffff内", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "vm", "to": "alloc", "t1": 0.6, "t2": 1.5, "label": "申请/扩容大块", "tone": "blue"},
+    {"from": "alloc", "to": "os", "t1": 1.7, "t2": 2.6, "label": "mmap(hint_addr, sz)", "mono": true, "tone": "blue"},
+    {"from": "os", "to": "alloc", "t1": 4.7, "t2": 5.5, "label": "返回 < 128 TiB", "tone": "green"},
+    {"from": "alloc", "to": "os", "t1": 6.5, "t2": 7.4, "label": "mremap(NOMOVE)", "mono": true, "tone": "amber"},
+    {"from": "alloc", "to": "guard", "t1": 8.2, "t2": 9.1, "label": "checkptrGC(p)", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "os", "t": 7.0, "text": "LuaJIT#671：ARM64 内核 mremap(MREMAP_MAYMOVE) 无视 hint 将块迁至 0xffffb7a0b010，修补改为 NOMOVE。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_alloc.c:228-373、src/lj_gc.c:877 与 LuaJIT#671（2021）。"
+}

@@ -1,0 +1,87 @@
+{
+  "type": "log_tape",
+  "title": "64位TValue位剖面：高17位标签与47位载荷",
+  "subtitle": "对照非 GC64 高 32 位标签方案与 GC64 高 13 位静默 NaN + 4 位 itype + 47 位载荷方案",
+  "badge": "位域剖面",
+  "width": 1200,
+  "panels": [
+    {
+      "label": "(a) 非 GC64 (!LJ_GC64) x64：高 32 位存完整 itype，低 32 位仅能装 31 位低地址 GCRef",
+      "replicas": [
+        {
+          "label": "Double 数值",
+          "role": "itype < 0xfffeffff",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 63, "cmd": "S(1b)", "state": "committed"},
+            {"idx": 2, "term": 62, "cmd": "Exp(11b)", "state": "committed"},
+            {"idx": 3, "term": 51, "cmd": "Frac_hi(20b)", "state": "committed"},
+            {"idx": 4, "term": 31, "cmd": "Frac_lo(32b)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "GCobj 引用",
+          "role": "低 31 位 <= 2 GiB",
+          "icon": "bolt",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 63, "cmd": "0xffff", "state": "committed"},
+            {"idx": 2, "term": 47, "cmd": "itype ~4..~12", "state": "committed"},
+            {"idx": 3, "term": 31, "cmd": "bit31=0", "state": "conflict"},
+            {"idx": 4, "term": 30, "cmd": "GCRef(31b)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "x64 非 GC64 下 lightuserdata 占 0xffff_0000..0xffff_7fff，GC 对象指针被 checkptr31 锁在 2 GiB 内"
+    },
+    {
+      "label": "(b) GC64 (LJ_GC64=1)：高 13 位全 1 (0xfff8) + 4 位 itype + 低 47 位宽载荷（128 TiB）",
+      "replicas": [
+        {
+          "label": "Primitive",
+          "role": "nil/false/true",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 63, "cmd": "13个1(0xfff8)", "state": "committed"},
+            {"idx": 2, "term": 50, "cmd": "4b(~0..~2)", "state": "committed"},
+            {"idx": 3, "term": 46, "cmd": "全1(15b)", "state": "committed"},
+            {"idx": 4, "term": 31, "cmd": "全1(32b)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "GCobj 指针",
+          "role": "LJ_GCVMASK 47b",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 63, "cmd": "13个1(0xfff8)", "state": "committed"},
+            {"idx": 2, "term": 50, "cmd": "4b(~4..~12)", "state": "committed"},
+            {"idx": 3, "term": 46, "cmd": "ptr[46:32]", "state": "committed"},
+            {"idx": 4, "term": 31, "cmd": "ptr[31:0]", "state": "committed"}
+          ]
+        },
+        {
+          "label": "DUALNUM Int",
+          "role": "hi=0xfff90000",
+          "icon": "clock",
+          "tone": "purple",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 63, "cmd": "13个1(0xfff8)", "state": "committed"},
+            {"idx": 2, "term": 50, "cmd": "0010(~13)", "state": "committed"},
+            {"idx": 3, "term": 46, "cmd": "全0(15b)", "state": "committed"},
+            {"idx": 4, "term": 31, "cmd": "int32(32b)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "规范 NaN=0xfff8000000000000 (itype=-16) 严守 < LJ_TISNUM (-14)；14 个标签占负静默 NaN 空间 87.5%"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_obj.h:224-292、src/lj_obj.h:873-883 与 calc/01.py。"
+}

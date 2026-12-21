@@ -1,0 +1,28 @@
+{
+  "type": "state_machine",
+  "title": "驻留表条目经复活、清扫与缩容维持全局唯一性",
+  "subtitle": "GCstr 不进全局 root 链，直接挂在 g->str.tab 哈希桶，并随增量 GC 阶段演进",
+  "badge": "生命周期",
+  "width": 1160,
+  "row_height": 182,
+  "states": [
+    {"id": "alloc", "label": "新建当前白", "sub": "lj_str_alloc 链入 str.tab 桶头", "row": 0, "col": 0, "tone": "blue", "icon": "bolt"},
+    {"id": "black", "label": "标记置黑", "sub": "gc_mark_str 清零白位，无子引用", "row": 0, "col": 1, "tone": "green", "icon": "crown"},
+    {"id": "deadwhite", "label": "待清扫旧白", "sub": "atomic 翻转 currentwhite 后未达", "row": 1, "col": 0, "tone": "amber", "icon": "clock"},
+    {"id": "freed", "label": "脱链释放", "sub": "GCSsweepstring 调 lj_str_free", "row": 1, "col": 1, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "alloc", "to": "black", "label": "可达或弱表 gc_mayclear 置黑", "tone": "green", "curve": -42},
+    {"from": "black", "to": "alloc", "label": "gc_sweepstr 翻回当前白", "tone": "blue", "curve": -42},
+    {"from": "alloc", "to": "deadwhite", "label": "本轮未标记进入清扫", "tone": "amber", "curve": 46},
+    {"from": "deadwhite", "to": "alloc", "label": "lj_str_new 命中 flipwhite 复活", "tone": "green", "style": "dashed", "curve": 52},
+    {"from": "deadwhite", "to": "freed", "label": "gc_sweepstr 扫到该桶且 isdead", "tone": "red", "curve": -16}
+  ],
+  "guards_title": "驻留表关键不变量（src/lj_str.c & src/lj_gc.c）",
+  "guards": [
+    "弱表不弱清字符串：gc_mayclear 对 tvisstr 直接调用 gc_mark_str 并返回 0，避免同值短串反复销毁重建",
+    "扩容/缩容滞回：num > mask（100% 负载）时倍增；清扫完毕且 num <= mask>>2（25%）且 mask > 511 时减半",
+    "GCSsweepstring 期间禁止 lj_str_resize：若此时触发单桶重哈希，lj_str_rehash_chain 边清扫死串边重链"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_str.c:129-356 与 src/lj_gc.c:430-470、680-696。"
+}

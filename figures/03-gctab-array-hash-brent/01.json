@@ -1,0 +1,54 @@
+{
+  "type": "evolution_chain",
+  "title": "从纯哈希字典到混合双段与 OpenResty 复用池",
+  "subtitle": "每代容器设计都在解决前一代的寻址开销、缓存抖动与分配压力",
+  "badge": "演进链",
+  "width": 1160,
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Lua 4.0",
+      "title": "单一哈希表容器",
+      "problem": "数组元素与字典键共用哈希桶",
+      "breakthrough": "唯一容器统一表达列表、记录与模块",
+      "new_pain": "稠密整数序列付出 3 倍内存与哈希寻址成本",
+      "tone": "slate"
+    },
+    {
+      "era": "Lua 5.0",
+      "title": "数组/哈希双段 + 50% 阈值",
+      "problem": "整数下标高频遍历仍受哈希碰撞拖累",
+      "breakthrough": "2^i 区间超 50% 密度即并入连续数组段",
+      "new_pain": "仍按单对象与独立数组分开堆分配",
+      "tone": "amber"
+    },
+    {
+      "era": "LuaJIT 2.1",
+      "title": "64 B 表头 + 共置 + Brent + 25% 阈值",
+      "problem": "小表二次寻址伤缓存，高负载哈希链拉长",
+      "breakthrough": "asize<=16 贴尾共置，挪移非主位节点压低链长",
+      "new_pain": "高 QPS 短生命周期请求仍频繁扩容与 GC",
+      "tone": "blue"
+    }
+  ],
+  "branches": [
+    {
+      "title": "上游预分配路线",
+      "detail": "table.new 跳过多次 rehash，常量尺寸触发 IR_TNEW 分配下沉",
+      "tone": "green"
+    },
+    {
+      "title": "OpenResty 扩展与池化路线",
+      "detail": "table.clone/nkeys/isempty/isarray 均可 JIT；小表借 tablepool 复用",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "数据来源",
+      "text": "Lua 5.0 J.UCS 2005 论文；LuaJIT v2.1 src/lj_tab.c；openresty/luajit2 v2.1-20261117；calc/03.py。",
+      "tone": "amber"
+    }
+  ],
+  "note": "LJT-03 导读演进主线：从纯哈希到双段共置与 OpenResty 生态扩展。"
+}

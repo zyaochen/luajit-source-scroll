@@ -1,0 +1,62 @@
+{
+  "type": "log_tape",
+  "title": "SBufExt 以三指针与低三位标志支撑零拷贝复用",
+  "subtitle": "72 B 扩展缓冲借 L 指针低 3 位编码 EXT/COW/BORROW，统一可变 FIFO 与只读借用",
+  "badge": "缓冲布局",
+  "width": 1180,
+  "panels": [
+    {
+      "label": "(a) 可变 FIFO 模式（SBUF_FLAG_EXT=1）：slack = r - b，若 slack < size/8 优先倍增扩容避免高频 memmove",
+      "replicas": [
+        {
+          "label": "SBufExt",
+          "role": "Owned FIFO",
+          "icon": "server",
+          "tone": "blue",
+          "entries": [
+            {"idx": 0, "cmd": "b..r slack", "state": "ghost"},
+            {"idx": 1, "cmd": "r..w 待读len", "state": "committed"},
+            {"idx": 2, "cmd": "w..e 可写left", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "r == w 读空时立即重置 r = w = b 零成本回收整块缓冲；写入溢出且 slack >= size/8 才原地 memmove 紧缩"
+    },
+    {
+      "label": "(b) buf:set(str/cdata) 写时复制模式（EXT|COW=3）：零拷贝挂载外部内存，cowref 锚定 GC",
+      "replicas": [
+        {
+          "label": "SBufExt COW",
+          "role": "Zero-Copy",
+          "icon": "bolt",
+          "tone": "green",
+          "entries": [
+            {"idx": 0, "cmd": "b=r -> str", "state": "committed"},
+            {"idx": 1, "cmd": "r..w=e 只读", "state": "committed"},
+            {"idx": 2, "cmd": "cowref 锚定", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "只要只读（get/skip/decode/ref）永不拷贝；一旦发生写入，buf_grow 分配新块拷贝数据并清除 COW 标志与 cowref"
+    },
+    {
+      "label": "(c) FFI 零拷贝协议视图：reserve(sz) 暴露 w 指针直写，ref() 暴露 r 指针直读",
+      "replicas": [
+        {
+          "label": "FFI View",
+          "role": "uint8_t*",
+          "icon": "crown",
+          "tone": "purple",
+          "entries": [
+            {"idx": 0, "cmd": "ref()->r 读", "state": "committed"},
+            {"idx": 1, "cmd": "skip(n) r+=n", "state": "ghost"},
+            {"idx": 2, "cmd": "reserve()->w", "state": "normal"},
+            {"idx": 3, "cmd": "commit w+=n", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "reserve/commit 与 ref/skip 均不附加末尾 \\0，C 侧按返回长度 len 边界读写，且不可跨越扩容持有旧指针"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_buf.h:23-62、src/lj_buf.c:19-88 与 src/lib_buffer.c:72-238。"
+}

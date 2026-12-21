@@ -1,0 +1,55 @@
+{
+  "type": "matrix_diff",
+  "title": "GC64对象体积对照：Node零膨胀而GCtab翻倍",
+  "subtitle": "LP64 下 GCRef/MRef 由 4 B 扩为 8 B 后的编译器实测 sizeof 与偏移契约（单位：字节）",
+  "badge": "体积对照",
+  "width": 1180,
+  "name_col_width": 170,
+  "name_col_title": "核心结构",
+  "columns": ["!LJ_GC64", "LJ_GC64", "体积增幅", "openresty/luajit2", "布局设计要点"],
+  "rows": [
+    {
+      "name": "TValue",
+      "subtitle": "值槽位",
+      "badge": "零膨胀",
+      "tone": "green",
+      "cells": ["8 B", "8 B", "+0.0%", "8 B", "死守 8 B，64 B 缓存行装 8 槽（Lua 5.1 仅 4 槽）"]
+    },
+    {
+      "name": "Node",
+      "subtitle": "表哈希节点",
+      "badge": "零膨胀",
+      "tone": "green",
+      "cells": ["24 B", "24 B", "+0.0%", "24 B", "把 freetop 迁入 GCtab，抵消 next 扩 8 B"]
+    },
+    {
+      "name": "GCstr",
+      "subtitle": "驻留字符串头",
+      "badge": "+4 B",
+      "tone": "blue",
+      "cells": ["20 B", "24 B", "+20.0%", "24 B", "nextgc 扩 8 B，柔性字节数组紧跟其后"]
+    },
+    {
+      "name": "GCtab",
+      "subtitle": "混合表头",
+      "badge": "翻倍",
+      "tone": "amber",
+      "cells": ["32 B", "64 B", "+100.0%", "64 B", "含 5 个 8 B 引用（含 freetop）；metatable 偏移 32"]
+    },
+    {
+      "name": "GCudata / GCfuncL",
+      "subtitle": "用户数据 / 闭包",
+      "badge": "翻倍",
+      "tone": "amber",
+      "cells": ["24 B", "48 B", "+100.0%", "48 B", "env 同处偏移 16、metatable 同处偏移 32"]
+    },
+    {
+      "name": "lua_State",
+      "subtitle": "协程状态机",
+      "badge": "网关扩展",
+      "tone": "purple",
+      "cells": ["64 B", "96 B", "+50.0%", "112 B", "OpenResty 追加 exdata 与 exdata2 挂请求指针"]
+    }
+  ],
+  "note": "来源：基于 LuaJIT b82d612fe6 与 openresty/luajit2 v2.1-20261117 src/lj_obj.h 实测，复算脚本见 calc/01.py。"
+}

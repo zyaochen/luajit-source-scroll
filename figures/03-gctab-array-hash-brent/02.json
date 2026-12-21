@@ -1,0 +1,75 @@
+{
+  "type": "log_tape",
+  "title": "GC64 表头占满 64 字节缓存行且小数组贴尾共置",
+  "subtitle": "对照 GCtab 64 B、Node 24 B 与 table.new(15,0) 共置边界（LJ_MAX_COLOSIZE=16）",
+  "badge": "内存剖面",
+  "width": 1160,
+  "panels": [
+    {
+      "label": "(a) GCtab 结构体（LJ_GC64=1 共 64 B，精确对齐 1 条缓存行；src/lj_obj.h）",
+      "replicas": [
+        {
+          "label": "GCtab (64 B)",
+          "role": "offset 0..63",
+          "icon": "server",
+          "tone": "blue",
+          "entries": [
+            {"idx": 0, "cmd": "nextgc 8B", "state": "committed"},
+            {"idx": 8, "cmd": "mk/gct/nm/co", "state": "committed"},
+            {"idx": 12, "cmd": "pad 4B", "state": "ghost"},
+            {"idx": 16, "cmd": "array 8B", "state": "committed"},
+            {"idx": 24, "cmd": "gclist 8B", "state": "normal"},
+            {"idx": 32, "cmd": "meta 8B", "state": "normal"},
+            {"idx": 40, "cmd": "node 8B", "state": "committed"},
+            {"idx": 48, "cmd": "asize/hmask", "state": "committed"},
+            {"idx": 56, "cmd": "freetop 8B", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Node (24 B)",
+          "role": "GC64 vs 32b",
+          "icon": "bolt",
+          "tone": "teal",
+          "entries": [
+            {"idx": 0, "cmd": "val 8B", "state": "committed"},
+            {"idx": 8, "cmd": "key 8B", "state": "committed"},
+            {"idx": 16, "cmd": "next 8B", "state": "committed"},
+            {"idx": 20, "cmd": "32b:freetop", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "LJ_GC64=0 时 freetop 借用 node[0] 末尾 4 B 对齐空隙，Node 恒为 24 B；GC64=1 将 freetop 迁入 GCtab 第 56..63 字节"
+    },
+    {
+      "label": "(b) 小数组共置分水岭：table.new(15,0) 一次分配 192 B vs table.new(16,0) 两次分配 200 B",
+      "replicas": [
+        {
+          "label": "table.new(15,0)",
+          "role": "colo=16 单块",
+          "icon": "crown",
+          "tone": "green",
+          "entries": [
+            {"idx": 0, "cmd": "GCtab 64B", "state": "committed"},
+            {"idx": 64, "cmd": "arr[0] 8B", "state": "ghost"},
+            {"idx": 72, "cmd": "arr[1..7]", "state": "committed"},
+            {"idx": 128, "cmd": "arr[8..15]", "state": "committed"}
+          ]
+        },
+        {
+          "label": "table.new(16,0)",
+          "role": "colo=0 分离",
+          "icon": "server",
+          "tone": "amber",
+          "entries": [
+            {"idx": 0, "cmd": "GCtab 64B", "state": "normal"},
+            {"idx": 1, "cmd": "->独立堆块", "state": "conflict"},
+            {"idx": 2, "cmd": "arr[0..16]", "state": "normal"},
+            {"idx": 3, "cmd": "136B 载荷", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "lj_tab_new_ah 对非零 a 执行 a+1：a=15 时 asize=16<=16 触发共置（192 B = 3 缓存行）；a=16 时 asize=17 退回独立分配（calc/03.py）"
+    }
+  ],
+  "note": "来源：LuaJIT v2.1 src/lj_obj.h、src/lj_def.h、src/lj_tab.c 与 calc/03.py。"
+}

@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "按表规模与生命周期选择新建预分配或池化复用",
+  "subtitle": "从 JIT 分配下沉、小表池化到超大容器外移，避开大表 table.clear 吞噬带宽的反模式",
+  "badge": "工程选型树",
+  "width": 1160,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "表是否不逃逸出热循环且尺寸为常量（a < 32,767）？"},
+    {"id": "r_sink", "kind": "recommend", "label": "直接字面量或 table.new(const_a, const_h)", "detail": "触发 IR_TNEW + Allocation Sinking，循环内实现零堆分配", "tone": "green"},
+    {"id": "q2", "kind": "question", "label": "是否为每请求短生命周期且容量稳定的小表（<= 64 槽）？"},
+    {"id": "r_pool", "kind": "recommend", "label": "lua-tablepool 复用（cap=200，reset=20,000）", "detail": "16 键上下文表每 worker 仅占 87.5 KiB，消除 784 B/req 分配抖动", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "单表规模是否可能逼近 2^26 哈希或 2^27 数组上限？"},
+    {"id": "r_tnew", "kind": "recommend", "label": "table.new 一次性预分配 + 交由 GC 回收", "detail": "跳过 4~10 次 rehash，避免池化后大表 clearhpart 反复清槽", "tone": "teal"},
+    {"id": "r_ffi", "kind": "recommend", "label": "迁至 FFI cdata 数组或 ngx.shared.DICT", "detail": "彻底绕开 GCtab table overflow 与每元素 8/24 B 封箱开销", "tone": "purple"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：用 tablepool 池化曾被突发流量撑大的表", "detail": "8,192 槽大表每次 table.clear 写 192 KiB，15k QPS 即烧掉 2.75 GiB/s", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "r_sink", "label": "是（未逃逸）", "tone": "green"},
+    {"from": "q1", "to": "q2", "label": "否（跨调用逃逸）", "tone": "blue"},
+    {"from": "q2", "to": "r_pool", "label": "是（小且稳定）", "tone": "blue"},
+    {"from": "q2", "to": "q3", "label": "否（中大或变长）", "tone": "teal"},
+    {"from": "q3", "to": "r_tnew", "label": "否（常规中大表）", "tone": "teal"},
+    {"from": "q3", "to": "r_ffi", "label": "是（超大规模）", "tone": "purple"},
+    {"from": "r_pool", "to": "warn", "label": "误用警示", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT doc/extensions.html、openresty/lua-tablepool README 与 calc/03.py。"
+}

@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "循环拼接、table.concat 与缓冲复用成本对照",
+  "subtitle": "以 1,000 段 x 64 B = 64,000 B 报文拼装为例，全部数值可由 calc/02.py 精确复算",
+  "badge": "定量对照",
+  "width": 1200,
+  "name_col_width": 190,
+  "name_col_title": "拼装策略",
+  "columns": ["驻留 GCstr 次数", "GCstr 堆分配总量", "累计内存写入量", "JIT 录制与工程边界"],
+  "rows": [
+    {
+      "name": "循环 s = s .. chunk",
+      "subtitle": "O(N^2) 驻留风暴",
+      "badge": "反模式",
+      "tone": "red",
+      "cells": [
+        "1,000 次（999 个中间死串）",
+        "32,060,000 B（30.57 MiB，500.9x）",
+        "64,064,000 B（61.10 MiB）",
+        "跨迭代 PHI 阻断 IRBUFHDR_APPEND，每次均驻留"
+      ]
+    },
+    {
+      "name": "单式 a..b..c 拼接",
+      "subtitle": "lj_meta_cat / FOLD",
+      "badge": "常量/短链",
+      "tone": "amber",
+      "cells": [
+        "1 次（合并入 tmpbuf）",
+        "64,028 B（仅最终 1 串）",
+        "128,000 B（热 tmpbuf）",
+        "JIT 可借 IRBUFHDR_APPEND 融合，但受中间调用打断"
+      ]
+    },
+    {
+      "name": "table.concat(t)",
+      "subtitle": "lj_buf_puttab",
+      "badge": "兼容 5.1",
+      "tone": "blue",
+      "cells": [
+        "1 次（最终输出）",
+        "64,028 B（另需表槽开销）",
+        "冷 193,472 B / 热 128,000 B",
+        "冷态 tmpbuf 经 11 次倍增至 65,536 B，适合存量兼容"
+      ]
+    },
+    {
+      "name": "string.buffer + get()",
+      "subtitle": "复用 SBufExt",
+      "badge": "Lua 热路径",
+      "tone": "green",
+      "cells": [
+        "1 次（末尾一次性物化）",
+        "64,028 B（复用 120 B 壳）",
+        "128,000 B（比循环省 500.5x）",
+        "put/putf/get 全线可 JIT 录制，reset() 零分配复用"
+      ]
+    },
+    {
+      "name": "string.buffer + FFI ref()",
+      "subtitle": "零驻留直发 C",
+      "badge": "零拷贝极限",
+      "tone": "purple",
+      "cells": [
+        "0 次（全程不入驻留表）",
+        "0 B（零 GCstr 垃圾）",
+        "64,000 B（比循环省 1,001.0x）",
+        "ref() 直传 C.write/cosocket，彻底隔离 GC 抖动"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_meta.c、src/lj_buf.c、src/lj_opt_fold.c 与 calc/02.py。"
+}

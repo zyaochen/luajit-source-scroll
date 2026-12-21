@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "哈希节点三态与伪复活键重链决定查表不变量",
+  "subtitle": "删键保留 dead key 稳住 JIT HREFK 槽位，但要求 freenode 与重链严格守住不变量",
+  "badge": "节点状态机",
+  "width": 1120,
+  "row_height": 176,
+  "states": [
+    {"id": "free", "label": "Free 空闲节点", "sub": "key=nil, val=nil；可被 freetop 扫描分配", "row": 0, "col": 0, "tone": "slate", "icon": "server"},
+    {"id": "alive", "label": "Alive 活跃节点", "sub": "key!=nil, val!=nil；参与查找、遍历与 GC 标记", "row": 0, "col": 1, "tone": "green", "icon": "crown"},
+    {"id": "dead", "label": "Dead 死键节点", "sub": "key!=nil, val=nil；占槽不释放，保 HREFK 偏移", "row": 1, "col": 1, "tone": "amber", "icon": "zzz"},
+    {"id": "rehash", "label": "Rehash 清扫重建", "sub": "freetop==nodebase 时全表重算，剔除全部 Dead", "row": 1, "col": 0, "tone": "blue", "icon": "bolt"}
+  ],
+  "transitions": [
+    {"from": "free", "to": "alive", "label": "lj_tab_newkey 写入新键", "tone": "green", "curve": -22},
+    {"from": "alive", "to": "dead", "label": "t[k] = nil 仅清 val", "tone": "amber", "curve": -105},
+    {"from": "dead", "to": "alive", "label": "同键复写 / 伪复活", "tone": "red", "curve": 105},
+    {"from": "dead", "to": "rehash", "label": "freetop 耗尽触发 rehashtab", "tone": "blue", "curve": 22},
+    {"from": "rehash", "to": "free", "label": "新建空 Node[] 并重置 freetop", "tone": "slate", "curve": -22}
+  ],
+  "guards_title": "lj_tab_newkey 哈希链核心不变量（src/lj_tab.c + src/lj_obj.h）",
+  "guards": [
+    "freenode 倒扫只认 key==nil，因此频繁删插不同键会持续耗尽 freetop 并触发 rehashtab",
+    "Dead 节点若发生 GC 回收后字符串地址复用，重链必须同时校验 mn != freenode 且 mn != nn（防成环，#494）"
+  ],
+  "note": "来源：LuaJIT v2.1 src/lj_obj.h:132-146、src/lj_tab.c:444-496 及 Issue #494。"
+}
