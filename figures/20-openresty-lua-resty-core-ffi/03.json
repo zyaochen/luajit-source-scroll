@@ -1,0 +1,65 @@
+{
+  "type": "matrix_diff",
+  "title": "传统 Lua C API、内建 FastFunc 与 FFI 路径成本对照",
+  "subtitle": "从字节码入口、JIT 录制器处理到栈操作与优化保留能力的全维横向对照",
+  "badge": "调用边界对照",
+  "width": 1240,
+  "name_col_title": "调用路径",
+  "name_col_width": 230,
+  "columns": ["字节码 / IR", "JIT 录制结果", "参数传递与封箱", "单次边界模型耗时", "对优化的影响"],
+  "rows": [
+    {
+      "name": "传统 lua_CFunction",
+      "subtitle": "旧版 ngx.var / quote_sql_str",
+      "badge": "NYI 退回",
+      "tone": "red",
+      "cells": [
+        "BC_FUNCC / BC_FUNCCW",
+        "recff_c -> recff_nyi 断链或缝合",
+        "lua_State 虚拟栈压入/弹出+检查",
+        "约 180 ns（含退回解释器约 530 ns）",
+        "阻断 LICM、CSE 与分配下沉"
+      ]
+    },
+    {
+      "name": "内建 Fast Function",
+      "subtitle": "string.byte / table.clear / sbuf",
+      "badge": "内联 IR",
+      "tone": "blue",
+      "cells": [
+        "FF_* 经 recff_* 专用录制",
+        "展开为内置 SSA IR 或 IRCALL",
+        "直接操作寄存器与 TRef 槽位",
+        "1–8 ns（纯内联甚至折叠）",
+        "完整参与 FOLD、AA 与 SINK"
+      ]
+    },
+    {
+      "name": "resty.core FFI 路径",
+      "subtitle": "198 处 ngx_http_lua_ffi_*",
+      "badge": "生产主力",
+      "tone": "green",
+      "cells": [
+        "lj_crecord.c -> IR_CALLXS",
+        "直接编入当前 Trace 原生 CALL",
+        "SysV/AAPCS64 寄存器传裸指针+长度",
+        "约 18 ns（配合复用 str_buf 零分配）",
+        "跨调用保留单 Trace，仅受别名屏障约束"
+      ]
+    },
+    {
+      "name": "FFI 回调 C->Lua",
+      "subtitle": "ffi.cast 函数指针回调",
+      "badge": "热路径禁区",
+      "tone": "amber",
+      "cells": [
+        "静态回调蹦床槽位分发",
+        "命中 cts->miscmap 黑名单中止",
+        "C ABI 反向重入 lua_State 栈",
+        "数百 ns 且仅 896 槽位上限",
+        "永久拉黑宿主 C 函数，拖垮热循环"
+      ]
+    }
+  ],
+  "note": "来源：openresty/luajit2 src/lj_ffrecord.c、lj_crecord.c、lua-nginx-module v0.10.31 与 calc/20.py。"
+}

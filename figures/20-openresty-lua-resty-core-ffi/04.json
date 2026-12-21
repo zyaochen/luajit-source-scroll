@@ -1,0 +1,67 @@
+{
+  "type": "log_tape",
+  "title": "resty.core 复用缓冲与 FFI 指针透传内存剖面",
+  "subtitle": "模块级静态 4 KiB str_buf、size_ptr 与 errmsg 如何接管 99% 小块 FFI 调用，以及超阈值溢出切分",
+  "badge": "零分配缓冲剖面",
+  "width": 1280,
+  "panels": [
+    {
+      "label": "快路径：size <= 4096 B（零 ffi_new、零 malloc）",
+      "replicas": [
+        {
+          "label": "resty.core.base 常驻",
+          "role": "Worker 单例",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": "4096 B", "cmd": "str_buf[4096]", "state": "committed"},
+            {"idx": 2, "term": "8 B", "cmd": "size_ptr[1]", "state": "committed"},
+            {"idx": 3, "term": "8 B", "cmd": "errmsg[1]", "state": "committed"},
+            {"idx": 4, "term": "8 B", "cmd": "exdata()->r", "state": "committed"}
+          ]
+        },
+        {
+          "label": "ngx.var / base64(<=3072 B)",
+          "role": "复用切片",
+          "tone": "blue",
+          "entries": [
+            {"idx": 1, "term": "0..N-1", "cmd": "lowcase 复用", "state": "committed"},
+            {"idx": 2, "term": "N..+255", "cmd": "errbuf 拼接", "state": "normal"},
+            {"idx": 3, "term": "out", "cmd": "ptr 指 Nginx 内存", "state": "committed"},
+            {"idx": 4, "term": "ret", "cmd": "ffi.string 返回", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "var_get / encode_base64 / shdict:get(<=4 KiB) 全程零临时 C 缓冲分配"
+    },
+    {
+      "label": "慢路径：size > 4096 B 或回调重入 must_alloc = true",
+      "replicas": [
+        {
+          "label": "get_string_buf 溢出",
+          "role": "逐次分配",
+          "tone": "amber",
+          "entries": [
+            {"idx": 1, "term": "PR#414", "cmd": "local buf=ffi_new", "state": "normal"},
+            {"idx": 2, "term": "非尾调用", "cmd": "return buf 防 NYI", "state": "committed"},
+            {"idx": 3, "term": "re.gsub", "cmd": "回调 must_alloc", "state": "conflict"},
+            {"idx": 4, "term": "GC 回收", "cmd": "cdata 随 GC 清扫", "state": "ghost"}
+          ]
+        },
+        {
+          "label": "shdict:get 读 16 KiB",
+          "role": "C 堆双拷贝",
+          "tone": "red",
+          "entries": [
+            {"idx": 1, "term": ">4 KiB", "cmd": "持锁 malloc(16K)", "state": "conflict"},
+            {"idx": 2, "term": "copy 1", "cmd": "memcpy 到堆块", "state": "conflict"},
+            {"idx": 3, "term": "copy 2", "cmd": "ffi.string -> GCstr", "state": "conflict"},
+            {"idx": 4, "term": "free", "cmd": "C.free 1562.5 MiB/s", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "init_worker 调 base.set_string_buf_size(16384) 可免 malloc/free，但仍建议拆大值或走 lrucache"
+    }
+  ],
+  "note": "来源：lua-resty-core v0.1.32 lib/resty/core/{base,var,base64,shdict,regex}.lua、PR #414 与 calc/20.py。"
+}

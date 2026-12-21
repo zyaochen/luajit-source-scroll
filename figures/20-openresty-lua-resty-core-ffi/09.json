@@ -1,0 +1,27 @@
+{
+  "type": "spacetime",
+  "title": "WAF 正则回溯锁死 Worker 与 PCRE2 止损时序对照",
+  "subtitle": "单线程事件循环中，无 match_limit 的灾难性回溯直接饿死同 Worker 全部并发连接，配齐护栏可 0.1 ms 熔断",
+  "badge": "ReDoS 攻防时序",
+  "width": 1220,
+  "lane_height": 76,
+  "nodes": [
+    {"id": "req_bad", "label": "恶意/触发请求", "role": "命中嵌套量词正则", "tone": "red", "icon": "crash"},
+    {"id": "worker", "label": "Nginx Worker", "role": "单核 epoll 主循环", "tone": "blue", "icon": "server"},
+    {"id": "pcre", "label": "PCRE2 引擎", "role": "match_context 计数", "tone": "teal", "icon": "bolt"},
+    {"id": "req_ok", "label": "同 Worker 正常请求", "role": "等待 epoll_wait 调度", "tone": "amber", "icon": "clock"}
+  ],
+  "messages": [
+    {"from": "req_bad", "to": "worker", "t1": 0.8, "t2": 1.3, "label": "进入 WAF access 阶段", "tone": "red"},
+    {"from": "worker", "to": "pcre", "t1": 1.4, "t2": 1.9, "label": "无护栏：.*(?:.*=.*) 或 (a+)+$（L=30）", "tone": "red"},
+    {"from": "req_ok", "to": "worker", "t1": 2.2, "t2": 3.8, "label": "排队超时 502（epoll 10.74 s 无响应）", "tone": "red", "style": "drop"},
+    {"from": "worker", "to": "pcre", "t1": 4.8, "t2": 5.3, "label": "有护栏：match_limit = 10,000", "tone": "green"},
+    {"from": "pcre", "to": "worker", "t1": 5.5, "t2": 6.0, "label": "约 0.10 ms 返回 PCRE2_ERROR_MATCHLIMIT (-47)", "tone": "green"},
+    {"from": "worker", "to": "req_ok", "t1": 6.2, "t2": 6.8, "label": "事件循环立即恢复，正常请求毫秒级放行", "tone": "green"}
+  ],
+  "events": [
+    {"node": "pcre", "t": 2.1, "t2": 4.1, "label": "CPU 100% 死锁（2^30 步回溯 / Cloudflare 27 min 停服）", "tone": "red", "kind": "gc_pause", "pos": "above"},
+    {"node": "pcre", "t": 5.4, "label": "快速熔断 -47", "tone": "green", "kind": "commit", "pos": "above"}
+  ],
+  "note": "来源：Cloudflare 2019-07-02 事故复盘、lua-nginx-module src/ngx_http_lua_regex.c:199 与 calc/20.py。"
+}

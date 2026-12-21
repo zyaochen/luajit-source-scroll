@@ -1,0 +1,41 @@
+{
+  "type": "quorum_ring",
+  "title": "resty.core 子模块与 FFI 导出层的职责归属",
+  "subtitle": "lua-nginx-module v0.10.31 在 VM 启动期强制 require('resty.core')，覆盖 18 个 HTTP 子模块与 198 处裸 C 符号",
+  "badge": "架构归属图",
+  "width": 1220,
+  "body_height": 540,
+  "mode": "quorum",
+  "center_label": "resty.core.base",
+  "center_sub": "4 KiB str_buf + exdata() + my_require",
+  "nodes": [
+    {"id": "var", "label": "var / ctx", "tag": "变量与请求表", "angle": -90, "tone": "blue", "icon": "bolt"},
+    {"id": "regex", "label": "regex", "tag": "PCRE2 JIT+LRU", "angle": -30, "tone": "teal", "icon": "bolt"},
+    {"id": "shdict", "label": "shdict", "tag": "共享字典 FFI", "angle": 30, "tone": "green", "icon": "server"},
+    {"id": "reqresp", "label": "request / response", "tag": "头与参数零拷贝", "angle": 90, "tone": "blue", "icon": "server"},
+    {"id": "codec", "label": "base64 / hash / uri", "tag": "编解码与摘要", "angle": 150, "tone": "purple", "icon": "bolt"},
+    {"id": "ctl", "label": "misc / exit / phase", "tag": "状态、协程与定时器", "angle": 210, "tone": "amber", "icon": "clock"}
+  ],
+  "groups": [
+    {"label": "高频请求热路径（零临时表/复用 str_buf）", "members": ["var", "regex", "reqresp"], "tone": "blue"},
+    {"label": "编码与跨 Worker 数据访问", "members": ["shdict", "codec"], "tone": "green"}
+  ],
+  "edges": [
+    {"from": "var", "to": "regex", "label": "共享 4 KiB str_buf", "tone": "slate", "dashed": true},
+    {"from": "reqresp", "to": "shdict", "label": "macOS 结构体 ABI 封装", "tone": "amber", "dashed": true},
+    {"from": "codec", "to": "ctl", "label": "统一 FFI_OK/ERROR 返回码", "tone": "slate", "dashed": true}
+  ],
+  "side_notes": [
+    {
+      "title": "强制加载红线",
+      "text": "自 ngx_lua v0.10.16 起 lua_load_resty_core 废弃并强制加载（ngx_http_lua_util.c:3997）",
+      "tone": "blue"
+    },
+    {
+      "title": "ABI 严格绑定",
+      "text": "base.lua 启动即校验 ngx_lua_version（0.1.32 锁 10029，0.1.34 锁 10031），防符号错配崩溃",
+      "tone": "red"
+    }
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/*.c（198 处 ngx_http_lua_ffi_*）与 lua-resty-core lib/resty/core.lua。"
+}

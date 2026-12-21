@@ -1,0 +1,55 @@
+{
+  "type": "evolution_chain",
+  "title": "OpenResty API 从 C 函数 NYI 到 FFI 与 PCRE2 的演进",
+  "subtitle": "消除 BC_FUNCC 退回、正则重编与字符串拼接拷贝风暴",
+  "badge": "LJT-20 全景演进",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "早期 ngx_lua",
+      "title": "传统 lua_CFunction API",
+      "problem": "ngx.var / ngx.re / base64 走 BC_FUNCC 遇 recff_c 触发 NYI 撕裂热 Trace",
+      "breakthrough": "以标准 Lua 5.1 C 栈封箱打通 Nginx 内核接口",
+      "new_pain": "每请求 12 次 API 退回解释器，CPU 路径拉长至 9.16 us（calc/20.py）",
+      "tone": "red"
+    },
+    {
+      "era": "v0.10.16+ 强制内置",
+      "title": "lua-resty-core FFI 重构",
+      "problem": "C 函数不透明副作用阻断 SSA 优化与分配下沉",
+      "breakthrough": "导出 198 处 ngx_http_lua_ffi_* 裸 ABI，编译为单条 IR_CALLXS",
+      "new_pain": "模块级 4 KiB str_buf 遇回调重入或超长 value 需溢出防护",
+      "tone": "blue"
+    },
+    {
+      "era": "OpenResty 1.25+/1.27+",
+      "title": "ngx.re 迁移 PCRE2 JIT",
+      "problem": "PCRE1 停维、无 o 标志逐请求重编、无护栏遭 ReDoS 锁死 Worker",
+      "breakthrough": "jo 启用 PCRE2 JIT 与 1024 槽 LRU 缓存，match_limit -47 止损",
+      "new_pain": "PCRE2 ovecpair 口径与 macOS MAP_JIT 跨 fork 需边界守卫",
+      "tone": "teal"
+    },
+    {
+      "era": "luajit2 v2.1+",
+      "title": "零拷贝缓冲协同治理",
+      "problem": "循环 .. 拼接 64 块触发 32.5x 拷贝放大与 2079 KiB 垃圾",
+      "breakthrough": "ngx.print(table) 两趟直拷入 ngx_buf_t + string.buffer COW/ref",
+      "new_pain": "Worker 复用缓冲需设上限并按需 buf:free() 防常驻 RSS 锁高",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "源码基线",
+      "text": "lua-nginx-module v0.10.31 + lua-resty-core v0.1.32 + luajit2 v2.1-20261117",
+      "tone": "slate"
+    },
+    {
+      "title": "核心增益",
+      "text": "示意 16 Worker 网关改造后单请求 CPU 降 13.65x，临时分配降 1040x（calc/20.py）",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：lua-nginx-module v0.10.31、lua-resty-core v0.1.32、openresty/luajit2 v2.1-20261117 与 calc/20.py。"
+}

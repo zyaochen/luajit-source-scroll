@@ -1,0 +1,65 @@
+{
+  "type": "matrix_diff",
+  "title": "四种响应体组装与 FFI 缓冲路径的拷贝和峰值对照",
+  "subtitle": "以 64 KiB 响应体（64 块 x 1 KiB 或 16 块 x 4 KiB）为基准复算拷贝放大与 GCstr 峰值",
+  "badge": "零拷贝缓冲对照",
+  "width": 1240,
+  "name_col_title": "组装 / 缓冲方式",
+  "name_col_width": 230,
+  "columns": ["64x1 KiB 拷贝总量", "16x4 KiB 拷贝总量", "LuaJIT 堆 GCstr", "JIT 编译与 COW", "适用边界与陷阱"],
+  "rows": [
+    {
+      "name": "循环 s = s .. chunk",
+      "subtitle": "O(N^2) 临时串风暴",
+      "badge": "反模式",
+      "tone": "red",
+      "cells": [
+        "2,079.0 KiB（32.5x）",
+        "540.0 KiB（8.4x）",
+        "63 或 15 个短命 GCstr",
+        "逐轮分配+哈希驻留",
+        "3万 req/s 飙至 60.97 GiB/s 临时分配"
+      ]
+    },
+    {
+      "name": "table.concat + ngx.print",
+      "subtitle": "线性单串再拷 Nginx",
+      "badge": "双趟拷贝",
+      "tone": "amber",
+      "cells": [
+        "128.0 KiB（2.0x）",
+        "128.0 KiB（2.0x）",
+        "1 个 64.0 KiB GCstr",
+        "table.concat 可 JIT",
+        "需落盘/签名完整 Lua 串时可用，多一趟拷贝"
+      ]
+    },
+    {
+      "name": "ngx.print(table_of_chunks)",
+      "subtitle": "两趟扁平直拷 ngx_buf_t",
+      "badge": "响应输出首选",
+      "tone": "green",
+      "cells": [
+        "64.0 KiB（1.0x）",
+        "64.0 KiB（1.0x）",
+        "0 B（绕开 Lua 堆）",
+        "C 侧直写 free_bufs",
+        "须严格纯数组表，避免非正整数键与稀疏大下标"
+      ]
+    },
+    {
+      "name": "string.buffer + FFI ref/reserve",
+      "subtitle": "SBufExt 72 B + COW/零拷贝",
+      "badge": "FFI 流水线首选",
+      "tone": "blue",
+      "cells": [
+        "64.0 KiB（1.0x）",
+        "64.0 KiB（1.0x）",
+        "0 B（buf:ref() 直传）",
+        "全方法 LJLIB_REC JIT",
+        "复用须 reset()，超大包后调 buf:free() 防锁 RSS"
+      ]
+    }
+  ],
+  "note": "来源：lua-nginx-module src/ngx_http_lua_output.c:39-466、luajit2 src/{lib_buffer.c,lj_buf.h} 与 calc/20.py。"
+}

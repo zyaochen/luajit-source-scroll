@@ -1,0 +1,27 @@
+{
+  "type": "spacetime",
+  "title": "旧 C API 撕裂 Trace 与 FFI 内联调用的时序对照",
+  "subtitle": "同样执行 ngx.var + ngx.encode_base64 + shdict:get，BC_FUNCC 迫使控制流反复跌落解释器",
+  "badge": "JIT vs NYI 时序",
+  "width": 1220,
+  "lane_height": 76,
+  "nodes": [
+    {"id": "trace", "label": "LuaJIT 热 Trace", "role": "原生机器码", "tone": "blue", "icon": "bolt"},
+    {"id": "interp", "label": "DynASM 解释器", "role": "BC_FUNCC 分发", "tone": "amber", "icon": "server"},
+    {"id": "capi", "label": "旧 lua_CFunction", "role": "lua_State 栈封箱", "tone": "red", "icon": "crash"},
+    {"id": "ffi", "label": "ngx_http_lua_ffi_*", "role": "裸 C ABI + str_buf", "tone": "green", "icon": "bolt"}
+  ],
+  "messages": [
+    {"from": "trace", "to": "interp", "t1": 1.0, "t2": 1.6, "label": "旧路径：遇 BC_FUNCC 触发 recff_c NYI 退回", "tone": "red", "style": "dashed"},
+    {"from": "interp", "to": "capi", "t1": 1.8, "t2": 2.4, "label": "压栈 + luaL_checklstring + 180 ns 边界开销", "tone": "red"},
+    {"from": "capi", "to": "interp", "t1": 2.6, "t2": 3.2, "label": "lua_pushlstring 封箱回传，Trace Stitch 断链", "tone": "amber"},
+    {"from": "interp", "to": "trace", "t1": 3.4, "t2": 4.0, "label": "重入新短 Trace（失 LICM / Allocation Sinking）", "tone": "amber", "style": "dashed"},
+    {"from": "trace", "to": "ffi", "t1": 5.2, "t2": 5.8, "label": "FFI 路径：IR_CALLXS 寄存器直传 r / ptr / str_buf", "tone": "green"},
+    {"from": "ffi", "to": "trace", "t1": 6.0, "t2": 6.6, "label": "约 18 ns 原生返回，全程留驻同一条热 Trace", "tone": "green"}
+  ],
+  "events": [
+    {"node": "interp", "t": 1.7, "label": "LJ_TRERR_TRACEUV / Stitch", "tone": "red", "kind": "crash", "pos": "above"},
+    {"node": "trace", "t": 5.0, "label": "整条 12 步链路编入单 Trace（3.02 us vs 9.16 us）", "tone": "green", "kind": "commit", "pos": "above"}
+  ],
+  "note": "来源：openresty/luajit2 src/lj_record.c:2752、lj_ffrecord.c:163、lj_crecord.c:1302 与 calc/20.py 模型。"
+}

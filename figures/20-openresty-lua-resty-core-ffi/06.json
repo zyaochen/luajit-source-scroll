@@ -1,0 +1,34 @@
+{
+  "type": "state_machine",
+  "title": "ngx.re 正则编译缓存、JIT 执行与超限止损状态机",
+  "subtitle": "从选项解析、LRU 查表、512 B 独立池编译到 PCRE2 JIT 执行与 match_limit 止损",
+  "badge": "PCRE2 执行状态机",
+  "width": 1240,
+  "row_height": 118,
+  "states": [
+    {"id": "parse", "label": "解析 opts 掩码", "sub": "cached_re_opts 缓存", "row": 0, "col": 0, "tone": "blue"},
+    {"id": "lru", "label": "查 LRU 正则缓存", "sub": "默认 1024 槽（含 o）", "row": 0, "col": 1, "tone": "teal"},
+    {"id": "compile", "label": "512 B 池编译+JIT", "sub": "pcre2_compile + jit_compile", "row": 0, "col": 2, "tone": "amber"},
+    {"id": "exec", "label": "pcre2_match 执行", "sub": "复用全局 match_data", "row": 1, "col": 1, "tone": "green", "icon": "bolt"},
+    {"id": "abort", "label": "止损返回错误码", "sub": "MATCHLIMIT -47 / NOMATCH -1", "row": 1, "col": 2, "tone": "red", "icon": "crash"},
+    {"id": "collect", "label": "回填 res 或起止下标", "sub": "find 零子串 / match 复用表", "row": 1, "col": 0, "tone": "blue"}
+  ],
+  "transitions": [
+    {"from": "parse", "to": "lru", "label": "带 o 标志查 key", "tone": "teal"},
+    {"from": "parse", "to": "compile", "label": "无 o 每次重编（约 18 us）", "tone": "red", "dashed": true, "curve": -28},
+    {"from": "lru", "to": "exec", "label": "命中（约 0.12 us）", "tone": "green"},
+    {"from": "lru", "to": "compile", "label": "未命中", "tone": "amber"},
+    {"from": "compile", "to": "exec", "label": "挂 ffi_gc 并入 LRU", "tone": "blue"},
+    {"from": "exec", "to": "collect", "label": "rc > 0 匹配成功", "tone": "green"},
+    {"from": "exec", "to": "abort", "label": "超 match_limit / 无匹配", "tone": "red"},
+    {"from": "collect", "to": "parse", "label": "无 o 立即 destroy_pool", "tone": "slate", "dashed": true}
+  ],
+  "guards_title": "PCRE2 运行期守卫（ngx_http_lua_regex.c & pcrefix.c）",
+  "guards": [
+    "pcre_malloc_init(pool) 将编译期内存绑死在 512 B 正则池，随 destroy_pool 整块回收",
+    "ngx_regex_match_data 按 ovecpair 动态扩缩，写回 re->captures 前截断 n <= ovecpair 防堆越界（PR #2291）",
+    "lua_regex_match_limit 设为非零值绑定 pcre2_set_match_limit，阻断 ReDoS 锁死 Worker",
+    "macOS init_by_lua* 阶段强制剥离 j/o，防止 MAP_JIT 页跨 fork() 触发 Worker SIGSEGV（PR #247）"
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_{regex,pcrefix}.c 与 lua-resty-core lib/resty/core/regex.lua。"
+}

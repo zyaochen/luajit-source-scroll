@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "ngx.re 选项组合、捕获复用与防 ReDoS 选型树",
+  "subtitle": "依据正则来源是否可控、是否需要捕获子串及匹配模式，落到零分配与防回溯方案",
+  "badge": "正则工程选型",
+  "width": 1240,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "正则来自外部/动态输入？", "detail": "先判规则可信度与种类上限", "tone": "blue"},
+    {"id": "r_dfa", "kind": "recommend", "label": "DFA 模式 (d) 或线性引擎", "detail": "加 lua_regex_match_limit，禁动态入缓存", "tone": "teal"},
+    {"id": "q2", "kind": "question", "label": "静态规则总量 <= 1024？", "detail": "lua_regex_cache_max_entries 边界", "tone": "blue"},
+    {"id": "anti_noo", "kind": "antipattern", "label": "反模式：遗漏 o 或高基数打穿 LRU", "detail": "10万次/s 编译风暴耗 1.80 核（150x）", "tone": "red"},
+    {"id": "q3", "kind": "question", "label": "只需判存在或取起止位？", "detail": "比对 ngx.re.find vs match", "tone": "blue"},
+    {"id": "r_find", "kind": "recommend", "label": "ngx.re.find(..., 'jo', ctx, nth)", "detail": "零新表、零 string.sub 子串分配", "tone": "green"},
+    {"id": "r_match", "kind": "recommend", "label": "ngx.re.match(..., 'jo', ctx, res)", "detail": "复用清零 res_table，避免每请求 new_tab", "tone": "green"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "r_dfa", "label": "是（不可信/高基数）", "tone": "amber"},
+    {"from": "q1", "to": "q2", "label": "否（可控规则集）", "tone": "blue"},
+    {"from": "q2", "to": "anti_noo", "label": "否且未调大上限", "tone": "red"},
+    {"from": "q2", "to": "q3", "label": "是（或已扩容缓存）", "tone": "green"},
+    {"from": "q3", "to": "r_find", "label": "只需位置/布尔", "tone": "green"},
+    {"from": "q3", "to": "r_match", "label": "需多组捕获/命名组", "tone": "blue"}
+  ],
+  "note": "来源：lua-resty-core lib/resty/core/regex.lua、lua-nginx-module v0.10.31 与 calc/20.py。"
+}
