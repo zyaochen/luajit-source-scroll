@@ -1,0 +1,72 @@
+{
+  "type": "evolution_chain",
+  "title": "增量三色标记清除GC从分配步进到原子停顿的全链路",
+  "subtitle": "LuaJIT 2.1 (b82d612fe6) 非移动式三色 GC：阈值触发、写屏障保不变、不可中断原子收口与清扫",
+  "badge": "LJT-13 · 全景",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "阶段 1 · 触发",
+      "title": "阈值越界推进步进",
+      "problem": "total >= threshold 时 lj_gc_check 切入 lj_gc_step，默认 pause=200%",
+      "breakthrough": "每次按 lim = (1024/100)*stepmul = 10*stepmul 预算切碎标记与清扫",
+      "new_pain": "stepmul=200 仅给 2000 B 等价预算；大表一次 propagatemark 即可透支千倍",
+      "tone": "blue"
+    },
+    {
+      "era": "阶段 2 · 标记与屏障",
+      "title": "前向与后向双轨写屏障",
+      "problem": "增量运行期间 Mutator 往黑对象写白对象会撕裂三色不变量",
+      "breakthrough": "GCtab 走后向屏障黑退灰进 grayagain；其余对象走前向屏障直接标灰新值",
+      "new_pain": "热写大表反复退灰涌入 grayagain，延迟到原子阶段集中重扫",
+      "tone": "amber"
+    },
+    {
+      "era": "阶段 3 · 原子停顿",
+      "title": "GCSatomic 不可中断收口",
+      "problem": "JIT 遇 GCSatomic/GCSfinalize 强制 Side Exit 退回解释器",
+      "breakthrough": "单次完成开放 Upvalue、弱表、grayagain、mmudata 分离与双白位翻转",
+      "new_pain": "大表重扫 + 海量弱表 + 活跃协程在单线程事件循环制造数十毫秒尾延迟",
+      "tone": "red"
+    },
+    {
+      "era": "阶段 4 · 清扫与治理",
+      "title": "分片清扫与三层内存隔离",
+      "problem": "按字符串链与 40 对象/批非移动清扫，ffi.gc 走 vmthread 独立终结",
+      "breakthrough": "常驻大表只读或迁入 shdict 堆外，热路径对象池化并校准 pause/stepmul",
+      "new_pain": "不搬迁对象且依赖 lj_alloc 留池，GC 回收后 RSS 仍需分配器治理",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "热表降噪：大表只读 + 堆外化",
+      "detail": "禁止每请求改写百万槽黑色常驻表，防止 grayagain 膨胀拖垮 GCSatomic",
+      "tone": "green"
+    },
+    {
+      "title": "步进校准：pause 120 + stepmul 400",
+      "detail": "200 MiB 常驻 + 40 MiB/s 分配场景下，堆峰值从 528 MiB 压至 304 MiB",
+      "tone": "blue"
+    },
+    {
+      "title": "终结器戒律：慎用海量 ffi.gc",
+      "detail": "GCROOT_FFI_FIN 弱键表不缩容重哈希，易放大 gc.estimate 触发正反馈 OOM",
+      "tone": "red"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "整数截断细节",
+      "text": "lj_gc.c:734 写 (GCSTEPSIZE/100)*stepmul，1024/100 截断为 10，stepmul=100 推进比仅 0.977x",
+      "tone": "teal"
+    },
+    {
+      "title": "OpenResty 一致性",
+      "text": "openresty/luajit2 (v2.1-20261117) 的 lj_gc.c 与上游 b82d612fe6 逐字节一致",
+      "tone": "slate"
+    }
+  ],
+  "note": "数据核自 LuaJIT/src/{lj_gc.c,lj_gc.h,lj_obj.h} (b82d612fe6) 与 calc/13.py"
+}

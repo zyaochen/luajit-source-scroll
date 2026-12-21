@@ -1,0 +1,92 @@
+{
+  "type": "decision_tree",
+  "title": "面向高并发网关的GC参数调优与堆外隔离决策树",
+  "subtitle": "先按 jit.p VM 状态 G 占比与 grayagain/weak 诊断根因，再组合只读拆分、对象池、堆外化与 pause/stepmul",
+  "badge": "排障与调优决策树",
+  "width": 1280,
+  "nodes": [
+    {
+      "id": "root",
+      "kind": "question",
+      "label": "线上出现 P99 毛刺或 Lua 堆膨胀？",
+      "detail": "先采 jit.p VM 状态 G 占比与 lj-gc-state",
+      "tone": "blue"
+    },
+    {
+      "id": "q_rss",
+      "kind": "question",
+      "label": "count 稳定但进程 RSS 居高不下？",
+      "detail": "比对 collectgarbage('count') 与 RSS",
+      "tone": "teal"
+    },
+    {
+      "id": "r_alloc",
+      "kind": "recommend",
+      "label": "属分配器留池 / 碎片问题",
+      "detail": "排查 lj_alloc / munmap 门槛或 C 泄漏（见下篇分配器治理）",
+      "tone": "slate"
+    },
+    {
+      "id": "q_atomic",
+      "kind": "question",
+      "label": "单次毛刺 >5 ms 且落在 GCSatomic？",
+      "detail": "检查 grayagain / weak / 活跃协程数",
+      "tone": "amber"
+    },
+    {
+      "id": "r_isolate",
+      "kind": "recommend",
+      "label": "先隔离数据，再调参数",
+      "detail": "大路由表改只读快照或迁入 shdict/LMDB；禁热改百万槽黑表、缩减弱表",
+      "tone": "green"
+    },
+    {
+      "id": "q_fin",
+      "kind": "question",
+      "label": "高频 ffi.gc 致堆持续爬升？",
+      "detail": "查 GCROOT_FFI_FIN 表体积与闭环泄漏",
+      "tone": "amber"
+    },
+    {
+      "id": "r_nofin",
+      "kind": "recommend",
+      "label": "显式释放 + 对象池替代 ffi.gc",
+      "detail": "手动 free()/tablepool 复用；禁在终结器闭包捕获 cdata 本身",
+      "tone": "green"
+    },
+    {
+      "id": "q_pace",
+      "kind": "question",
+      "label": "高分配速率下堆锯齿峰值过高？",
+      "detail": "默认 pause=200/stepmul=200 峰值达 2.64x 活集",
+      "tone": "blue"
+    },
+    {
+      "id": "r_tune",
+      "kind": "recommend",
+      "label": "平衡配置：pause 120–150 / stepmul 300–500",
+      "detail": "压降峰值 30%–42% 且保分片平滑；配合 table.new/string.buffer 减分配",
+      "tone": "green"
+    },
+    {
+      "id": "anti_stw",
+      "kind": "antipattern",
+      "label": "反模式：stepmul=0/过大 或热路径 fullgc",
+      "detail": "stepmul=0 设 lim=LJ_MAX_MEM 变纯 STW；stepmul<103 追赶比 <1x 致堆失控",
+      "tone": "red"
+    }
+  ],
+  "edges": [
+    {"from": "root", "to": "q_rss", "label": "仅 RSS 高", "tone": "teal"},
+    {"from": "root", "to": "q_atomic", "label": "G 状态/毛刺高", "tone": "amber"},
+    {"from": "q_rss", "to": "r_alloc", "label": "是", "tone": "slate"},
+    {"from": "q_rss", "to": "q_fin", "label": "否 (count 也涨)", "tone": "amber"},
+    {"from": "q_atomic", "to": "r_isolate", "label": "是 (大表/弱表重扫)", "tone": "green"},
+    {"from": "q_atomic", "to": "q_fin", "label": "否 (排查终结器/步进)", "tone": "blue"},
+    {"from": "q_fin", "to": "r_nofin", "label": "是", "tone": "green"},
+    {"from": "q_fin", "to": "q_pace", "label": "否", "tone": "blue"},
+    {"from": "q_pace", "to": "r_tune", "label": "推荐调优", "tone": "green"},
+    {"from": "q_pace", "to": "anti_stw", "label": "误调陷阱", "tone": "red"}
+  ],
+  "note": "依据 LuaJIT/src/lj_gc.c:728-757、LuaJIT#1350、Cloudflare/Kong 实践与 calc/13.py"
+}

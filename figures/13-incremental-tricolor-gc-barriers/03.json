@@ -1,0 +1,130 @@
+{
+  "type": "state_machine",
+  "title": "六态增量三色GC状态机流转与双白翻转不变量守卫",
+  "subtitle": "lj_gc.h:12-14 与 lj_gc.c:661-725 — 除 GCSatomic 外均可按步切分，双白位轮转实现清扫期零停顿新建对象",
+  "badge": "六态状态机",
+  "width": 1240,
+  "row_height": 205,
+  "states": [
+    {
+      "id": "pause",
+      "label": "GCSpause (0)",
+      "sub": "空窗等待 total>=threshold",
+      "row": 0,
+      "col": 0,
+      "tone": "slate",
+      "icon": "zzz"
+    },
+    {
+      "id": "prop",
+      "label": "GCSpropagate (1)",
+      "sub": "每次弹一个 gray 转黑",
+      "row": 0,
+      "col": 1,
+      "tone": "blue",
+      "icon": "bolt"
+    },
+    {
+      "id": "atomic",
+      "label": "GCSatomic (2)",
+      "sub": "不可中断重扫+翻转白位",
+      "row": 0,
+      "col": 2,
+      "tone": "red",
+      "icon": "crash"
+    },
+    {
+      "id": "sweepstr",
+      "label": "GCSsweepstring (3)",
+      "sub": "每步清 1 条 str.tab 链",
+      "row": 1,
+      "col": 2,
+      "tone": "amber",
+      "icon": "clock"
+    },
+    {
+      "id": "sweep",
+      "label": "GCSsweep (4)",
+      "sub": "每步扫 GCSWEEPMAX=40 对象",
+      "row": 1,
+      "col": 1,
+      "tone": "teal",
+      "icon": "clock"
+    },
+    {
+      "id": "finalize",
+      "label": "GCSfinalize (5)",
+      "sub": "vmthread 逐个跑 __gc/ffi.gc",
+      "row": 1,
+      "col": 0,
+      "tone": "purple",
+      "icon": "server"
+    }
+  ],
+  "transitions": [
+    {
+      "from": "pause",
+      "to": "prop",
+      "label": "gc_mark_start() 标根集",
+      "tone": "blue"
+    },
+    {
+      "from": "prop",
+      "to": "prop",
+      "label": "gray!=NULL: propagatemark()",
+      "tone": "blue"
+    },
+    {
+      "from": "prop",
+      "to": "atomic",
+      "label": "gray==NULL 进入原子收口",
+      "tone": "red"
+    },
+    {
+      "from": "atomic",
+      "to": "sweepstr",
+      "label": "currentwhite=otherwhite(g)",
+      "tone": "amber"
+    },
+    {
+      "from": "sweepstr",
+      "to": "sweep",
+      "label": "sweepstr > str.mask",
+      "tone": "teal"
+    },
+    {
+      "from": "sweep",
+      "to": "finalize",
+      "label": "mmudata != NULL",
+      "tone": "purple"
+    },
+    {
+      "from": "sweep",
+      "to": "pause",
+      "label": "无终结器直跳 pause 助 JIT",
+      "tone": "green",
+      "curve": 24
+    },
+    {
+      "from": "finalize",
+      "to": "pause",
+      "label": "mmudata 清空, debt=0",
+      "tone": "green"
+    },
+    {
+      "from": "prop",
+      "to": "sweepstr",
+      "label": "fullgc() 半途重置快进保活",
+      "tone": "slate",
+      "dashed": true,
+      "curve": -22
+    }
+  ],
+  "guards_title": "三色不变量与 JIT 协同守卫（lj_gc.c）",
+  "guards": [
+    "1. 强三色不变量：任何黑色对象绝不直接指向白色对象；表中允许留死键保 HREFK 槽位稳定，故表写须兼顾键复活。",
+    "2. 双白隔离：GCSatomic 翻转 currentwhite 后，清扫期新建对象标新白，gc_sweep 仅释放旧白 (otherwhite)，存活对象洗成新白。",
+    "3. Trace 出口守卫：gc_onestep 在 tvref(g->jit_base)!=NULL 时遇 GCSatomic/GCSfinalize 返回 LJ_MAX_MEM，由 asm_gc_check 强退解释器。"
+  ],
+  "note": "源码验证：LuaJIT/src/lj_gc.c:621-803 与 lj_gc.h:12-46 (b82d612fe6)"
+}

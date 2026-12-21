@@ -1,0 +1,34 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "单Worker四块独立内存与GC计数盲区拓扑",
+  "subtitle": "collectgarbage(\"count\") 只看见 g->gc.total，而进程 RSS 是四类独立映射之和",
+  "badge": "内存归属",
+  "width": 1160,
+  "body_height": 480,
+  "nodes": [
+    {"id": "live", "label": "Lua 活跃堆", "tag": "g->gc.total 可见", "angle": -90, "tone": "green", "icon": "crown"},
+    {"id": "freepool", "label": "lj_alloc 空闲池", "tag": "滞留段/bins 不可见", "angle": -18, "tone": "red", "icon": "crash"},
+    {"id": "mcode", "label": "JIT MCode 区", "tag": "OpenResty<=40MiB", "angle": 54, "tone": "purple", "icon": "bolt"},
+    {"id": "chead", "label": "C/glibc 堆", "tag": "FFI/OpenSSL/PCRE2", "angle": 126, "tone": "amber", "icon": "server"},
+    {"id": "ngx", "label": "Nginx 池/shdict", "tag": "ngx_pool + shm", "angle": 198, "tone": "blue", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "GC 统计可见区", "members": ["live"], "tone": "green"},
+    {"label": "lj_alloc 管辖 mmap", "members": ["live", "freepool"], "tone": "red"},
+    {"label": "绕过 GC 的 OS RSS 盲区", "members": ["freepool", "mcode", "chead", "ngx"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "live", "to": "freepool", "label": "GC 清扫退回", "tone": "red", "curve": 18},
+    {"from": "live", "to": "chead", "label": "小 cdata 钉大 C 块", "tone": "amber", "dashed": true, "curve": -18},
+    {"from": "mcode", "to": "live", "label": "直接 mmap 绕过 allocf", "tone": "purple", "dashed": true, "curve": 14}
+  ],
+  "side_notes": [
+    {
+      "title": "统计口径割裂",
+      "text": "collectgarbage(\"count\") 只读 g->gc.total（每次 lj_mem_realloc 增减）。lj_alloc 空闲池、lj_mcode 直接 mmap（OpenResty maxmcode=40 MiB）、C.malloc 与 Nginx 池全部游离于外。",
+      "tone": "amber"
+    }
+  ],
+  "note": "依据 LuaJIT/src/lj_gc.c:869-897、src/lj_mcode.c:370-383 与 openresty/luajit2/src/lj_jit.h:128。"
+}

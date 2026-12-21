@@ -1,0 +1,85 @@
+{
+  "type": "log_tape",
+  "title": "单VM独立mstate布局与Chunk边界标记剖面",
+  "subtitle": "LP64 下初始 128 KiB 段承载 880 B mstate 与 130,128 B top 块，Chunk 头复用相邻前块尾字",
+  "badge": "内存剖面",
+  "width": 1200,
+  "panels": [
+    {
+      "label": "(a) lj_alloc_create() 首个 128 KiB (131,072 B) 段内部划分（LP64，sizeof(size_t)=8）",
+      "replicas": [
+        {
+          "label": "初始段",
+          "role": "128 KiB mmap",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 880, "cmd": "mstate(872B+头)", "state": "committed"},
+            {"idx": 2, "term": 130128, "cmd": "top 空闲荒野区", "state": "committed"},
+            {"idx": 3, "term": 64, "cmd": "TOP_FOOT 护栏", "state": "committed"}
+          ]
+        },
+        {
+          "label": "mstate",
+          "role": "872 B 零锁元",
+          "icon": "crown",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 56, "cmd": "map+dv+top+trim", "state": "committed"},
+            {"idx": 2, "term": 528, "cmd": "smallbins[66]", "state": "committed"},
+            {"idx": 3, "term": 256, "cmd": "treebins[32]", "state": "committed"},
+            {"idx": 4, "term": 32, "cmd": "seg(24B)+prng*", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "mstate 首部嵌入首段，零全局锁；smallmap/treemap 各 32 位位图配合 lj_ffs 单指令定位非空桶"
+    },
+    {
+      "label": "(b) 在用 Chunk vs 空闲 Chunk vs 大块 Tree Chunk 的边界标记（Boundary Tag）复用",
+      "replicas": [
+        {
+          "label": "在用块",
+          "role": "开销仅 8 B",
+          "icon": "bolt",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "prev_foot(前载荷)", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "head(sz|C|P)", "state": "committed"},
+            {"idx": 3, "term": 24, "cmd": "用户载荷(8B对齐)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "空闲小块",
+          "role": "MIN 32 B",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "prev_foot", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "head(sz|P)", "state": "committed"},
+            {"idx": 3, "term": 16, "cmd": "fd* + bk*", "state": "committed"},
+            {"idx": 4, "term": 8, "cmd": "下块 prev_foot=sz", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "空闲树块",
+          "role": ">=256 B (64B)",
+          "icon": "server",
+          "tone": "purple",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 16, "cmd": "prev_foot+head", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "同尺寸环 fd/bk", "state": "committed"},
+            {"idx": 3, "term": 24, "cmd": "child[0..1]+par", "state": "committed"},
+            {"idx": 4, "term": 8, "cmd": "treebin index", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "在用块借用下一块 prev_foot 省下 8 B；释放时靠 PINUSE_BIT 与 prev_foot 完成 O(1) 双向合并"
+    }
+  ],
+  "note": "LP64 实测字节数来自 LuaJIT/src/lj_alloc.c:392-543 及 calc/14.py（term 字段标示该段字节数）。"
+}

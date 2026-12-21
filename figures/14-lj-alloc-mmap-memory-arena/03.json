@@ -1,0 +1,33 @@
+{
+  "type": "decision_tree",
+  "title": "lj_alloc单次分配六级快慢路径决策树",
+  "subtitle": "lj_alloc_malloc 按尺寸与局部性逐级降级，尽量留在 L1 缓存内的 O(1) 路径完成切割",
+  "badge": "分配路径",
+  "width": 1220,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "nsize <= MAX_SMALL_REQUEST (240 B)？"},
+    {"id": "q2", "kind": "question", "label": "smallmap >> idx 低两位非零（精确或+8B匹配）？"},
+    {"id": "s_exact", "kind": "recommend", "label": "路径 1：Smallbin 零余料摘链", "detail": "O(1) 摘取 idx 或 idx+1 首块，不分裂不写 dv", "tone": "green"},
+    {"id": "q3", "kind": "question", "label": "nb <= dvsize（指定受害者块可覆盖）？"},
+    {"id": "s_dv", "kind": "recommend", "label": "路径 2：切割 dv 缓存块", "detail": "连续小对象紧邻切出，余量 <32 B 则整块吸纳", "tone": "blue"},
+    {"id": "s_split", "kind": "recommend", "label": "路径 3：更大 Smallbin / tmalloc_small", "detail": "lj_ffs 找最小可用块，切余送入 replace_dv", "tone": "teal"},
+    {"id": "q4", "kind": "question", "label": "nb >= 128 KiB (DEFAULT_MMAP_THRESHOLD)？"},
+    {"id": "s_tree", "kind": "recommend", "label": "路径 4：Treebin 按位 Trie 最佳适配", "detail": "tmalloc_large 定位最紧匹配，比 dv 更优则切出", "tone": "purple"},
+    {"id": "s_top", "kind": "recommend", "label": "路径 5：切 top 或 alloc_sys 扩 128 KiB 段", "detail": "相邻地址向前后并入旧段，否则 add_segment 挂新段", "tone": "amber"},
+    {"id": "s_direct", "kind": "recommend", "label": "路径 6：direct_alloc 独立 mmap", "detail": "设 IS_DIRECT_BIT，释放时立即 munmap 归还内核", "tone": "green"},
+    {"id": "warn", "kind": "antipattern", "label": "陷阱：127 KiB 与 129 KiB 回收命运迥异", "detail": "127 KiB 进段受碎片钉死影响；129 KiB 直映立还 OS", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "是（小块 1..240 B）", "tone": "blue"},
+    {"from": "q1", "to": "q4", "label": "否（大块 >=241 B）", "tone": "purple"},
+    {"from": "q2", "to": "s_exact", "label": "命中", "tone": "green"},
+    {"from": "q2", "to": "q3", "label": "未命中", "tone": "amber"},
+    {"from": "q3", "to": "s_dv", "label": "是", "tone": "blue"},
+    {"from": "q3", "to": "s_split", "label": "否（先找大桶）", "tone": "teal"},
+    {"from": "q4", "to": "s_tree", "label": "否（先查 treebin）", "tone": "purple"},
+    {"from": "q4", "to": "s_direct", "label": "是（慢路径直映）", "tone": "green"},
+    {"from": "s_tree", "to": "s_top", "label": "未命中且超 dv", "tone": "amber"},
+    {"from": "s_top", "to": "warn", "label": "阈值边界", "tone": "red"}
+  ],
+  "note": "对应 LuaJIT/src/lj_alloc.c:1269-1350（lj_alloc_malloc）、825-843（direct_alloc）与 983-1040（alloc_sys）。"
+}

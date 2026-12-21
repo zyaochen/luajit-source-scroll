@@ -1,0 +1,125 @@
+{
+  "type": "spacetime",
+  "title": "黑色热表写入后向拉回grayagain与前向标灰时序",
+  "subtitle": "对比高频改写 1000 次已转黑缓存表：后向屏障第 1 次退灰后余下 999 次零分支命中，但代价推迟至 GCSatomic",
+  "badge": "屏障时序对比",
+  "width": 1240,
+  "lane_height": 102,
+  "nodes": [
+    {
+      "id": "mut",
+      "label": "Mutator 热循环",
+      "role": "vm_x64 / JIT Trace",
+      "tone": "blue",
+      "icon": "bolt"
+    },
+    {
+      "id": "tab",
+      "label": "黑色热表 GCtab",
+      "role": "marked=BLACK",
+      "tone": "amber",
+      "icon": "server"
+    },
+    {
+      "id": "back",
+      "label": "grayagain 队列",
+      "role": "Backward (LuaJIT)",
+      "tone": "green",
+      "icon": "clock"
+    },
+    {
+      "id": "fwd",
+      "label": "假设前向标灰",
+      "role": "对照：每次标白值",
+      "tone": "red",
+      "icon": "crash"
+    }
+  ],
+  "messages": [
+    {
+      "from": "mut",
+      "to": "tab",
+      "t1": 0.8,
+      "t2": 1.4,
+      "label": "写第 1 个白值 t[k1]=v1",
+      "tone": "blue"
+    },
+    {
+      "from": "tab",
+      "to": "back",
+      "t1": 1.7,
+      "t2": 2.4,
+      "label": "isblack=1: 清黑位并入 grayagain",
+      "tone": "green"
+    },
+    {
+      "from": "mut",
+      "to": "tab",
+      "t1": 3.8,
+      "t2": 4.4,
+      "label": "写第 2..1000 个白值",
+      "tone": "blue"
+    },
+    {
+      "from": "mut",
+      "to": "fwd",
+      "t1": 4.8,
+      "t2": 5.8,
+      "label": "前向需 1000 次调 gc_mark 产漂浮垃圾",
+      "tone": "red",
+      "dashed": true
+    },
+    {
+      "from": "back",
+      "to": "tab",
+      "t1": 7.0,
+      "t2": 7.8,
+      "label": "GCSatomic 整表重扫 gc_traverse_tab",
+      "tone": "amber"
+    }
+  ],
+  "events": [
+    {
+      "node": "tab",
+      "t": 3.0,
+      "label": "已转灰: 后 999 次 test BLACK=0 直接跳过",
+      "tone": "green",
+      "kind": "commit",
+      "pos": "above"
+    },
+    {
+      "node": "fwd",
+      "t": 6.4,
+      "label": "临时被覆写的旧白值也已被标活",
+      "tone": "red",
+      "kind": "dot",
+      "pos": "below"
+    },
+    {
+      "node": "tab",
+      "t": 8.0,
+      "t2": 9.5,
+      "label": "若表有 131k 槽: 原子重扫耗 3.3 ms/张",
+      "tone": "red",
+      "kind": "gc_pause",
+      "pos": "above"
+    }
+  ],
+  "callouts": [
+    {
+      "node": "mut",
+      "t": 4.2,
+      "text": "JIT FOLD 还可把相邻同表 IR_TBAR 合并成 1 次检测",
+      "side": "top",
+      "tone": "blue"
+    },
+    {
+      "node": "fwd",
+      "t": 8.4,
+      "text": "小表极省、大表极痛：写 1 字节却迫使原子阶段重扫整张哈希段",
+      "side": "bottom",
+      "tone": "amber"
+    }
+  ],
+  "note": "机制核自 LuaJIT/src/{lj_gc.h:81-101,vm_x64.dasc:378-383,lj_gc.c:640-642} 与 calc/13.py"
+}

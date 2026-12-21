@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "分配器四代演进：从低2GiB硬墙到GC64自由选型",
+  "subtitle": "每一次突破地址空间或碎片天花板，都重塑了 LuaJIT 与操作系统之间的内存契约",
+  "badge": "演进主线",
+  "cols": 4,
+  "width": 1280,
+  "steps": [
+    {
+      "era": "第 1 代 · LuaJIT 2.0",
+      "title": "定制 dlmalloc + MAP_32BIT",
+      "problem": "x86-64 非 GC64 仅 32 位 GCRef，glibc malloc 指针越界",
+      "breakthrough": "每 VM 独立 mstate 零锁分配，MAP_32BIT 压入低地址",
+      "new_pain": "Linux MAP_32BIT 实际封顶 1 GiB，高并发易报 not enough memory",
+      "tone": "slate"
+    },
+    {
+      "era": "第 2 代 · 2016 重写",
+      "title": "mmap_probe 线性+随机探测",
+      "problem": "1 GiB 硬墙过早枯竭，且 ARM64 默认 48 位 VA 越界",
+      "breakthrough": "commit 0c6fdc1 线性步进 16 MiB + PRNG 30 轮探测，榨满 2 GiB/128 TiB",
+      "new_pain": "128 KiB 段按整段回收，1 个 32 B 存活块即可钉死整段 RSS",
+      "tone": "amber"
+    },
+    {
+      "era": "第 3 代 · LJ_GC64",
+      "title": "47 位指针与 ARM64 守卫",
+      "problem": "2 GiB 上限锁死大缓存网关；ARM64 mremap 搬移越出 47 位",
+      "breakthrough": "GC64 打开 128 TiB 空间，#671 禁 ARM64 搬移，#1179 修段释放判定",
+      "new_pain": "MALLOC_ALIGNMENT 固定 8 B；多 Worker 仍受空闲池滞留困扰",
+      "tone": "blue"
+    },
+    {
+      "era": "第 4 代 · GC64 生态",
+      "title": "SYSMALLOC 与分层 RSS 治理",
+      "problem": "突发峰值后 lj_alloc 空闲池高挂，32 Worker 叠加触发 Pod OOM",
+      "breakthrough": "GC64 解除 2 GiB 锁，可按需切 jemalloc 定时 madvise 或热路径池化",
+      "new_pain": "需显式评估 47 位 VA 边界（如 LA57）与分配延迟回归",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "极致吞吐路线（保留 lj_alloc + 对象池）",
+      "detail": "维持每 VM 零锁快路径，借 tablepool/string.buffer 削峰控段数",
+      "tone": "teal"
+    },
+    {
+      "title": "强 RSS 回收路线（GC64 + SYSMALLOC + jemalloc）",
+      "detail": "配合 dirty_decay_ms 与 47 位 VA 核验，借页级 madvise 压低常驻内存",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "源码锚点",
+      "text": "LuaJIT v2.1 b82d612fe6 src/lj_alloc.c (1,485 行) 与 src/lib_aux.c；常数与倍数见 calc/14.py。",
+      "tone": "amber"
+    }
+  ],
+  "note": "依据 LuaJIT/src/lj_alloc.c、commit 0c6fdc1/67dbec8/9b5e837 与 OpenResty 生产演进绘制。"
+}

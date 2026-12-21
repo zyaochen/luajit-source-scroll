@@ -1,0 +1,34 @@
+{
+  "type": "spacetime",
+  "title": "mmap_probe三十轮探测与1GiB墙回退",
+  "subtitle": "Linux x86-64 非 GC64 先试 MAP_32BIT，撞 1 GiB 墙后永久切入 30 轮线性与随机探测",
+  "badge": "探测时序",
+  "width": 1160,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "alloc", "label": "alloc_sys", "role": "请求 128 KiB 段", "tone": "blue", "icon": "server"},
+    {"id": "map32", "label": "mmap_map32", "role": "static fallback", "tone": "amber", "icon": "bolt"},
+    {"id": "probe", "label": "mmap_probe", "role": "static hint_addr", "tone": "purple", "icon": "clock"},
+    {"id": "kern", "label": "Linux 内核", "role": "VMA 分配器", "tone": "slate", "icon": "server"}
+  ],
+  "events": [
+    {"node": "map32", "t": 2.4, "kind": "crash", "label": "撞 1 GiB 墙置 fallback=1", "tone": "red"},
+    {"node": "probe", "t": 4.4, "t2": 6.2, "kind": "gc_pause", "label": "线性步进 5x16MiB", "pos": "above", "tone": "amber"},
+    {"node": "probe", "t": 6.8, "kind": "dot", "label": "第 6 轮 hint=0", "tone": "blue"},
+    {"node": "probe", "t": 8.6, "kind": "dot", "label": "第 7..30 轮 PRNG", "tone": "purple"}
+  ],
+  "messages": [
+    {"from": "alloc", "to": "map32", "t1": 0.6, "t2": 1.3, "label": "CALL_MMAP(rs, 128KiB)", "mono": true, "tone": "blue"},
+    {"from": "map32", "to": "kern", "t1": 1.4, "t2": 2.1, "label": "mmap(0, MAP_32BIT)", "mono": true, "tone": "amber"},
+    {"from": "kern", "to": "map32", "t1": 2.1, "t2": 2.4, "label": "MAP_FAILED (1 GiB 满)", "tone": "red", "dashed": true},
+    {"from": "map32", "to": "probe", "t1": 2.8, "t2": 3.6, "label": "切 mmap_probe(rs, sz)", "mono": true, "tone": "purple"},
+    {"from": "probe", "to": "kern", "t1": 4.6, "t2": 5.5, "label": "hint += 0x1000000", "mono": true, "tone": "amber"},
+    {"from": "kern", "to": "probe", "t1": 5.6, "t2": 6.3, "label": "越界 -> munmap 丢弃", "tone": "red", "dashed": true},
+    {"from": "probe", "to": "kern", "t1": 7.4, "t2": 8.3, "label": "PRNG 掩码低 MBITS 位", "mono": true, "tone": "purple"},
+    {"from": "kern", "to": "alloc", "t1": 8.8, "t2": 9.6, "label": "addr+sz < 2^MBITS 命中", "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "probe", "t": 9.2, "text": "30 轮全败返回 MFAIL -> lj_err_mem 抛 not enough memory；单次 ENOMEM 立即中止。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "源码见 LuaJIT/src/lj_alloc.c:228-310（LJ_ALLOC_MMAP_PROBE_MAX=30、LINEAR=5、步长 16 MiB）。"
+}

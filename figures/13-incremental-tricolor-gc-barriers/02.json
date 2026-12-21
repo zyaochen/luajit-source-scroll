@@ -1,0 +1,76 @@
+{
+  "type": "log_tape",
+  "title": "GCHeader单字节位域复用与六条GC链表挂载剖面",
+  "subtitle": "lj_gc.h:17-29 与 lj_obj.h:594-619 — 1 字节 marked 编码双白/黑/弱表/终结器/固定标记，六条链分区托管",
+  "badge": "内存位图与链表",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "面板 A · GCHeader.marked 单字节 8 位按对象类型复用的精确位布局",
+      "replicas": [
+        {
+          "label": "通用 / GCtab",
+          "role": "lj_gc.h:17-25",
+          "tone": "blue",
+          "entries": [
+            {"idx": 0, "term": "0x01", "cmd": "WHITE0", "state": "normal"},
+            {"idx": 1, "term": "0x02", "cmd": "WHITE1", "state": "normal"},
+            {"idx": 2, "term": "0x04", "cmd": "BLACK", "state": "committed"},
+            {"idx": 3, "term": "0x08", "cmd": "WEAKKEY", "state": "conflict"},
+            {"idx": 4, "term": "0x10", "cmd": "WEAKVAL", "state": "conflict"},
+            {"idx": 5, "term": "0x20", "cmd": "FIXED", "state": "ghost"},
+            {"idx": 6, "term": "0x40", "cmd": "SFIXED", "state": "ghost"},
+            {"idx": 7, "term": "0x80", "cmd": "unused", "state": "ghost"}
+          ]
+        },
+        {
+          "label": "GCudata / GCcdata",
+          "role": "lj_cdata.c:46",
+          "tone": "amber",
+          "entries": [
+            {"idx": 0, "term": "0x01", "cmd": "WHITE0", "state": "normal"},
+            {"idx": 1, "term": "0x02", "cmd": "WHITE1", "state": "normal"},
+            {"idx": 2, "term": "0x04", "cmd": "BLACK", "state": "committed"},
+            {"idx": 3, "term": "0x08", "cmd": "FINALIZED", "state": "conflict"},
+            {"idx": 4, "term": "0x10", "cmd": "CDATA_FIN", "state": "conflict"},
+            {"idx": 5, "term": "0x20", "cmd": "FIXED", "state": "ghost"},
+            {"idx": 6, "term": "0x40", "cmd": "SFIXED", "state": "ghost"},
+            {"idx": 7, "term": "0x80", "cmd": "CDATA_VAR", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "0x08 与 0x10 复用：GCtab 用作弱键/弱值位，GCudata/GCcdata 用作已分离/带 FFI 终结器位；全 0 低三位即 GRAY"
+    },
+    {
+      "label": "面板 B · global_State 六条 GC 链表与对象分区挂载拓扑",
+      "replicas": [
+        {
+          "label": "gc.root 单链",
+          "role": "头插新对象",
+          "tone": "blue",
+          "entries": [
+            {"idx": 1, "term": "nextgc", "cmd": "GCtab/Func", "state": "normal"},
+            {"idx": 2, "term": "nextgc", "cmd": "GCcdata", "state": "normal"},
+            {"idx": 3, "term": "nextgc", "cmd": "lua_State", "state": "normal"},
+            {"idx": 4, "term": "SFIXED", "cmd": "mainthread", "state": "committed"},
+            {"idx": 5, "term": "段尾", "cmd": "GCudata 链", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "标记与弱表队列",
+          "role": "gclist 串联",
+          "tone": "teal",
+          "entries": [
+            {"idx": 1, "term": "gray", "cmd": "增量待扫", "state": "normal"},
+            {"idx": 2, "term": "grayagain", "cmd": "热表+协程", "state": "conflict"},
+            {"idx": 3, "term": "weak", "cmd": "弱表待清理", "state": "conflict"},
+            {"idx": 4, "term": "mmudata", "cmd": "环形终结链", "state": "committed"},
+            {"idx": 5, "term": "str.tab[]", "cmd": "独立驻留链", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "lj_udata_new() 将所有 GCudata 插在 mainthread->nextgc 之后，使 lj_gc_separateudata 仅扫 O(n_udata) 而非全堆"
+    }
+  ],
+  "note": "源码验证：LuaJIT/src/{lj_gc.h:17-46,lj_obj.h:594-619,lj_udata.c:25-27,lj_cdata.c:46} (b82d612fe6)"
+}

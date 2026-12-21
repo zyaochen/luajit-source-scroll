@@ -1,0 +1,28 @@
+{
+  "type": "state_machine",
+  "title": "段四态流转：128KiB映射到残存对象钉死RSS",
+  "subtitle": "非直映段只有整段合并为单一空闲块且不被段头链钉住，才能经 munmap 真正退还 OS",
+  "badge": "段状态机",
+  "width": 1160,
+  "row_height": 176,
+  "states": [
+    {"id": "top_seg", "label": "活跃 Top 段", "sub": "alloc_sys 映射 128 KiB 整倍\n承载当前 top 荒野区", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "pinned", "label": "半空滞留段", "sub": "含 >=1 个存活小块（哪怕 32 B）\n其余全为空闲池挂 bins", "row": 0, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "full_free", "label": "整段全空待扫", "sub": "首块 !cinuse 且尾接 mem2chunk(sp)\n静候 release_checks 归零", "row": 1, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "unmapped", "label": "已归还内核", "sub": "CALL_MUNMAP / mremap 收缩成功\n物理页从进程 RSS 扣除", "row": 1, "col": 0, "tone": "green", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "top_seg", "to": "unmapped", "label": "topsize > 2 MiB 触发 alloc_trim", "tone": "green", "curve": -28},
+    {"from": "top_seg", "to": "pinned", "label": "新段不连续 -> add_segment 降级旧段", "tone": "amber", "curve": -22},
+    {"from": "pinned", "to": "full_free", "label": "段内最后 1 个存活块释放合并", "tone": "blue", "curve": 78},
+    {"from": "full_free", "to": "pinned", "label": "扫描前被新小对象再次切走", "tone": "red", "style": "dashed", "curve": 78},
+    {"from": "full_free", "to": "unmapped", "label": "第 255 次大块释放扫段 munmap", "tone": "green", "curve": 24}
+  ],
+  "guards_title": "归还 OS 三道硬门禁（lj_alloc.c:1045-1125）",
+  "guards": [
+    "Top 收缩守卫：!has_segment_link(m, sp) — 若本段存有其他段链表节点，alloc_trim 跳过收缩",
+    "整段释放守卫：!cinuse(p) && (char *)p + psize == (char *)mem2chunk(sp)（9b5e837ac2 修复）",
+    "频控守卫：MAX_RELEASE_CHECK_RATE = 255，仅在插入大块 (>=256 B) 树桶时递减触发扫段"
+  ],
+  "note": "源码见 LuaJIT/src/lj_alloc.c:935-979、1045-1125、1380-1418；单 32 B 对象钉死 128 KiB 段放大 4,096 倍。"
+}

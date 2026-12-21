@@ -1,0 +1,72 @@
+{
+  "type": "evolution_chain",
+  "title": "Lua5.1链式GC到LuaJIT3.0新GC演进与搁置",
+  "subtitle": "从 2006 年 Lua 5.1 三色链式骨架到 2012 年 New GC 蓝图与 2023 年 v3.0 范围锁定（LuaJIT#38 / #1092）",
+  "badge": "架构演进史",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "2006 · Lua 5.1",
+      "title": "链式非移动三色 GC",
+      "problem": "Lua 5.0 Stop-the-World 停顿随堆线性膨胀，交互与服务端卡顿",
+      "breakthrough": "引入六态增量标记清除、双白位轮转与表后向写屏障",
+      "new_pain": "所有对象串在分散单链表中，标记清扫指针追逐致 L1/L2 缓存失效率极高",
+      "tone": "slate"
+    },
+    {
+      "era": "2009–2026 · LuaJIT 2.x",
+      "title": "汇编内联屏障与 JIT 协同",
+      "problem": "DynASM 解释器与 Trace JIT 需要极窄热路径写屏障且兼容 Lua/C API",
+      "breakthrough": "四指令 barrierback、FOLD 消 TBAR、Allocation Sinking 与独立 vmthread 终结",
+      "new_pain": "仍沿用链式非分代内核，无代际隔离且弱表/grayagain 锁死原子停顿上限",
+      "tone": "blue"
+    },
+    {
+      "era": "2012–2018 · New GC 蓝图",
+      "title": "四色分代 Arena 新 GC 设计",
+      "problem": "大堆场景下链式 GC 吞吐与缓存局部性落后现代运行时一个量级",
+      "breakthrough": "Mike Pall 提出对齐 Arena + 16 B 单元 + 分离位图 + 四色分代 + SSB 屏障",
+      "new_pain": "与 2.x 汇编解释器/JIT 后端深度耦合；KCL/Cloudflare 2018 原型未能合入主干",
+      "tone": "amber"
+    },
+    {
+      "era": "2023–2026 · LuaJIT 3.0",
+      "title": "彻底剥离至 64 位 v3.0 路线",
+      "problem": "2.1 需继续背负 32/64 位多架构维护与严格 C API 兼容包袱",
+      "breakthrough": "#1092 将 #38 New GC 与自举 VM、统一 XI-SSA 一并划入现代 64 位 v3.0",
+      "new_pain": "2.1 长期保留 Lua 5.1 衍生 GC；生产治理依赖堆外化、只读表与步进调优",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "New GC 关键创新 1：分离元学位图",
+      "detail": "块与标记位图独立集中存放，清扫阶段无需把死/活对象本体加载进 CPU 缓存",
+      "tone": "blue"
+    },
+    {
+      "title": "New GC 关键创新 2：不可遍历对象隔离",
+      "detail": "字符串与无指针 cdata 归入独立 Arena，标记阶段整区跳过零访存",
+      "tone": "teal"
+    },
+    {
+      "title": "为何 2.1 放弃直接替换",
+      "detail": "C API 禁用搬迁且 DynASM/JIT 硬编码 GCHeader 与 GCRef，动 GC 等同重写整座 VM",
+      "tone": "red"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "2024–2026 补丁演进",
+      "text": "2.1 仍在持续修补 GC 边界：#1168 升格 GCROOT_FFI_FIN、#1403 独立 vmthread、#1506 补标 cts->L",
+      "tone": "purple"
+    },
+    {
+      "title": "外部实验验证",
+      "text": "独立 C 实现 QCGC 曾按 Mike Pall 四色设计接入 PyPy 验证可行性，但上游 2.1 保持稳态",
+      "tone": "slate"
+    }
+  ],
+  "note": "依据 LuaJIT#38、LuaJIT#1092、Tarantool Wiki New GC 镜像、Cloudflare Blog (2018) 与 2024–2026 上游提交"
+}

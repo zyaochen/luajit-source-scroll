@@ -1,0 +1,125 @@
+{
+  "type": "quorum_ring",
+  "title": "单Worker网关内存三层隔离与GC故障域划分",
+  "subtitle": "将 200 MiB 常驻路由迁出热写域后，示例网关单次 GCSatomic 停顿从 29.38 ms 降至 0.268 ms（降幅 99.09%）",
+  "badge": "内存隔离拓扑",
+  "mode": "quorum",
+  "width": 1280,
+  "body_height": 480,
+  "nodes": [
+    {
+      "id": "shdict",
+      "label": "shdict / LMDB",
+      "tag": "堆外 0 GC 扫描",
+      "x": 0.14,
+      "y": 0.26,
+      "tone": "green",
+      "icon": "server"
+    },
+    {
+      "id": "ffi_buf",
+      "label": "复用 FFI 缓冲",
+      "tag": "显式生命周期",
+      "x": 0.14,
+      "y": 0.74,
+      "tone": "teal",
+      "icon": "bolt"
+    },
+    {
+      "id": "ro_tab",
+      "label": "只读配置快照表",
+      "tag": "一次转黑永不退灰",
+      "x": 0.44,
+      "y": 0.24,
+      "tone": "blue",
+      "icon": "crown"
+    },
+    {
+      "id": "pool",
+      "label": "tablepool 复用池",
+      "tag": "16x64 槽小表",
+      "x": 0.44,
+      "y": 0.76,
+      "tone": "blue",
+      "icon": "clock"
+    },
+    {
+      "id": "hot_big",
+      "label": "热写百万槽大表",
+      "tag": "grayagain 污染源",
+      "x": 0.80,
+      "y": 0.26,
+      "tone": "red",
+      "icon": "crash"
+    },
+    {
+      "id": "fin_cyc",
+      "label": "海量 ffi.gc / 弱表",
+      "tag": "estimate 正反馈风险",
+      "x": 0.80,
+      "y": 0.74,
+      "tone": "red",
+      "icon": "crash"
+    }
+  ],
+  "groups": [
+    {
+      "label": "零扫描堆外层",
+      "members": ["shdict", "ffi_buf"],
+      "tone": "green"
+    },
+    {
+      "label": "受控 Lua 堆层",
+      "members": ["ro_tab", "pool"],
+      "tone": "blue"
+    },
+    {
+      "label": "GC 抖动高危区",
+      "members": ["hot_big", "fin_cyc"],
+      "tone": "red"
+    }
+  ],
+  "edges": [
+    {
+      "from": "shdict",
+      "to": "ro_tab",
+      "label": "版本切换重建视图",
+      "tone": "green"
+    },
+    {
+      "from": "ro_tab",
+      "to": "pool",
+      "label": "只读查表 + 复用短表",
+      "tone": "blue"
+    },
+    {
+      "from": "hot_big",
+      "to": "ro_tab",
+      "label": "改造：拆为不可变快照",
+      "tone": "amber",
+      "dashed": true,
+      "curve": -18
+    },
+    {
+      "from": "fin_cyc",
+      "to": "ffi_buf",
+      "label": "改造：显式 free 弃 ffi.gc",
+      "tone": "amber",
+      "dashed": true,
+      "curve": 24
+    }
+  ],
+  "side_notes": [
+    {
+      "title": "改造前基线（示意）",
+      "text": "8 张 131,072 槽热表进 grayagain (24 MiB) + 50k 弱槽 + 4k 协程 -> 原子停顿 29.38 ms",
+      "tone": "red"
+    },
+    {
+      "title": "改造后目标（示意）",
+      "text": "16 张 64 槽小表 (25 KiB) + 2k 弱槽 + 400 协程 -> 原子停顿 0.268 ms (-99.09%)",
+      "tone": "green"
+    }
+  ],
+  "note": "量化口径来自 calc/13.py 第 4 节示意算例与 Kong/OpenResty 网关分层内存架构"
+}

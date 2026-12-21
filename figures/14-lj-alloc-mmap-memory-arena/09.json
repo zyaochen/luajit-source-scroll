@@ -1,0 +1,32 @@
+{
+  "type": "spacetime",
+  "title": "ARM64越界mremap与隐藏段头偏移双故障触发链",
+  "subtitle": "对照 LuaJIT#671（内核搬移越过 47 位）与 LuaJIT#1157/#1179（段尾 80 B 偏移漏释放）",
+  "badge": "故障复盘",
+  "width": 1200,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "lua", "label": "Lua/GC 负载", "role": "loadstring / 大表释放", "tone": "blue", "icon": "server"},
+    {"id": "alloc", "label": "lj_alloc.c", "role": "direct_resize / release", "tone": "amber", "icon": "bolt"},
+    {"id": "os", "label": "Linux 内核", "role": "mremap / munmap", "tone": "purple", "icon": "server"},
+    {"id": "guard", "label": "VM 守卫 / RSS", "role": "checkptr47 / 物理页", "tone": "red", "icon": "crash"}
+  ],
+  "events": [
+    {"node": "guard", "t": 4.2, "kind": "crash", "label": "#671: 0xffffb7a0b010 越界", "tone": "red"},
+    {"node": "alloc", "t": 7.6, "kind": "dot", "label": "#1179: csp=end-80B", "tone": "amber"},
+    {"node": "guard", "t": 9.3, "kind": "crash", "label": "#1157: 97.9 MiB 永不还", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "lua", "to": "alloc", "t1": 0.6, "t2": 1.6, "label": "#671: 1 MiB 扩容 direct_resize", "mono": true, "tone": "blue"},
+    {"from": "alloc", "to": "os", "t1": 1.8, "t2": 2.8, "label": "mremap(MREMAP_MAYMOVE)", "mono": true, "tone": "amber"},
+    {"from": "os", "to": "guard", "t1": 3.0, "t2": 4.0, "label": "搬至 48 位高半区 (bit47=1)", "tone": "red", "dashed": true},
+    {"from": "lua", "to": "alloc", "t1": 5.4, "t2": 6.4, "label": "#1157: 10万表 GC -> 101 KiB", "mono": true, "tone": "blue"},
+    {"from": "alloc", "to": "alloc", "t1": 6.6, "t2": 7.5, "label": "旧判: p+psize >= end-64B 假", "mono": true, "tone": "amber"},
+    {"from": "alloc", "to": "guard", "t1": 8.0, "t2": 9.0, "label": "跳过 munmap -> 滞留空闲池", "tone": "red", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "os", "t": 4.5, "text": "修复 67dbec82f4：ARM64 改 CALL_MREMAP_NOMOVE，扩容失败回退 malloc+memcpy。", "side": "bottom", "tone": "green"},
+    {"node": "alloc", "t": 8.6, "text": "修复 9b5e837ac2：改判 (char*)p + psize == (char*)mem2chunk(sp)。", "side": "top", "tone": "green"}
+  ],
+  "note": "对应公开事故 LuaJIT#671（Neovim#13760，2021）与 LuaJIT#1157/#1179（2024），字节核算见 calc/14.py。"
+}

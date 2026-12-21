@@ -1,0 +1,134 @@
+{
+  "type": "spacetime",
+  "title": "分配债务步进与JIT遇原子阶段强退引发尾延迟毛刺",
+  "subtitle": "lj_gc_step() 按 lim=10*stepmul 偿债推进，JIT 侧 asm_gc_check 批调 lj_gc_step_jit 遇 GCSatomic 强退解释器",
+  "badge": "步进与原子毛刺",
+  "width": 1240,
+  "lane_height": 102,
+  "nodes": [
+    {
+      "id": "jit",
+      "label": "JIT Trace 热路径",
+      "role": "asm_gc_check",
+      "tone": "blue",
+      "icon": "bolt"
+    },
+    {
+      "id": "step",
+      "label": "lj_gc_step_jit()",
+      "role": "债务/步进调度器",
+      "tone": "teal",
+      "icon": "clock"
+    },
+    {
+      "id": "vm",
+      "label": "解释器 + atomic()",
+      "role": "Side Exit 接管",
+      "tone": "red",
+      "icon": "crash"
+    },
+    {
+      "id": "loop",
+      "label": "Nginx Worker 事件循环",
+      "role": "同进程千路并发连接",
+      "tone": "amber",
+      "icon": "server"
+    }
+  ],
+  "messages": [
+    {
+      "from": "jit",
+      "to": "step",
+      "t1": 0.9,
+      "t2": 1.6,
+      "label": "total>=threshold: 批传 gcsteps",
+      "tone": "blue"
+    },
+    {
+      "from": "step",
+      "to": "jit",
+      "t1": 2.3,
+      "t2": 3.0,
+      "label": "GCSpropagate 返回 0: 继续跑机器码",
+      "tone": "green"
+    },
+    {
+      "from": "jit",
+      "to": "step",
+      "t1": 4.0,
+      "t2": 4.7,
+      "label": "gray 耗尽切入 GCSatomic",
+      "tone": "amber"
+    },
+    {
+      "from": "step",
+      "to": "vm",
+      "t1": 4.9,
+      "t2": 5.6,
+      "label": "返回 1 -> Side Exit 恢复栈帧",
+      "tone": "red"
+    },
+    {
+      "from": "vm",
+      "to": "loop",
+      "t1": 6.0,
+      "t2": 6.8,
+      "label": "阻塞 epoll_wait 调度",
+      "tone": "red"
+    },
+    {
+      "from": "vm",
+      "to": "step",
+      "t1": 8.6,
+      "t2": 9.3,
+      "label": "切 GCSsweepstring 恢复分片清扫",
+      "tone": "teal",
+      "dashed": true
+    }
+  ],
+  "events": [
+    {
+      "node": "step",
+      "t": 2.0,
+      "label": "debt+=total-threshold; lim=2000 B",
+      "tone": "teal",
+      "kind": "dot",
+      "pos": "above"
+    },
+    {
+      "node": "vm",
+      "t": 5.9,
+      "t2": 8.4,
+      "label": "不可中断 atomic(): 重扫 grayagain+weak+mmudata (29.38 ms)",
+      "tone": "red",
+      "kind": "gc_pause",
+      "pos": "above"
+    },
+    {
+      "node": "loop",
+      "t": 6.0,
+      "t2": 8.4,
+      "label": "同 Worker 千路并发 P99 同步抬升 ~29 ms",
+      "tone": "amber",
+      "kind": "gc_pause",
+      "pos": "below"
+    }
+  ],
+  "callouts": [
+    {
+      "node": "jit",
+      "t": 3.2,
+      "text": "x86-64/ARM64 插入 NOP 护符防止 patchexit 误补 GC 出口",
+      "side": "top",
+      "tone": "blue"
+    },
+    {
+      "node": "loop",
+      "t": 4.2,
+      "text": "gc_onestep 见 jit_base!=NULL 遇 atomic/finalize 返 LJ_MAX_MEM",
+      "side": "bottom",
+      "tone": "red"
+    }
+  ],
+  "note": "源码验证：LuaJIT/src/{lj_gc.c:673-777,lj_asm_x86.h:2817-2846,lj_asm_arm64.h:1845-1869} 与 calc/13.py"
+}

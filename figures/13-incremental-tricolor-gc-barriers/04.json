@@ -1,0 +1,72 @@
+{
+  "type": "matrix_diff",
+  "title": "后向表屏障与前向对象屏障及豁免规则四路对照",
+  "subtitle": "lj_gc.h:81-110、lj_gc.c:808-864 与 lj_obj.h:100-146 — 按容器写入频率分层选型，最小化热路径分支",
+  "badge": "写屏障矩阵",
+  "width": 1260,
+  "name_col_title": "屏障类型",
+  "name_col_width": 200,
+  "col_weights": [1.05, 1.1, 1.15, 1.15, 1.05],
+  "columns": [
+    "适用对象与入口",
+    "触发判定条件",
+    "传播期动作 (propagate/atomic)",
+    "清扫期动作与 JIT 优化",
+    "工程权衡与隐患"
+  ],
+  "rows": [
+    {
+      "name": "Backward Barrier",
+      "subtitle": "lj_gc_barrierback / IR_TBAR",
+      "badge": "GCtab 专用",
+      "tone": "blue",
+      "cells": [
+        "所有表数组/哈希槽写入、metatable 改写、lj_tab_newkey",
+        "anybarriert 仅测 isblack(t)，忽略写入值颜色（兼顾键复活）",
+        "black2gray(t) 清黑位，头插 g->gc.grayagain 等原子重扫",
+        "vm_x64 四指令内联；FOLD 折叠同表重复 TBAR，TNEW/TDUP 直删",
+        "高频写同表仅触发一次；超大热表进 grayagain 拉长原子停顿"
+      ]
+    },
+    {
+      "name": "Forward Barrier",
+      "subtitle": "lj_gc_barrierf",
+      "badge": "非表对象",
+      "tone": "teal",
+      "cells": [
+        "GCfunc/GCudata 改 env/metatable、SBufExt 引用、关闭 Upvalue",
+        "必须双检：iswhite(v) && isblack(o)，且断言 o 非 GCtab",
+        "调 gc_mark(g, v) 把白色子对象推进至灰或黑，黑父保持黑",
+        "sweep 阶段反向 makewhite(g, o) 洗白父对象以省后续屏障",
+        "无需原子重扫父对象；若高频覆盖字段则每写一个白值就标灰"
+      ]
+    },
+    {
+      "name": "Closed Upvalue",
+      "subtitle": "lj_gc_barrieruv / IR_OBAR",
+      "badge": "闭包逃逸",
+      "tone": "amber",
+      "cells": [
+        "已关闭 GCupval (uv->closed==1) 的 uv->tv 槽位写入",
+        "asm_obar 双检 uv.marked 黑位与 val.marked 白位",
+        "传 &uv->tv 调 lj_gc_barrieruv，直接 gc_mark(g, gcV(tv))",
+        "sweep 期由 TV2MARKED 负偏移回算 uv->marked 洗成 curwhite",
+        "DSE 消冗 USTORE 时同步剥离相邻 IR_OBAR，避免多余 C 调用"
+      ]
+    },
+    {
+      "name": "NOBARRIER 豁免",
+      "subtitle": "lj_obj.h:100-128",
+      "badge": "零开销路径",
+      "tone": "green",
+      "cells": [
+        "栈槽、开放 Upvalue、lua_State、global_State 根、刚新建白对象",
+        "源非 GCobj/NULL、写 nil、自引用、或目标已持有该对象",
+        "协程 lua_State 永不转黑（始终进 grayagain），免除全部栈写屏障",
+        "新建表 TNEW/TDUP 在无 GC 步进前必为白，barrier_tnew_tdup DROPFOLD",
+        "若跨 GC 步进或误漏写屏障（如误标黑），将引发静默过早回收 UAF"
+      ]
+    }
+  ],
+  "note": "源码验证：LuaJIT/src/{lj_gc.h:81-110,lj_gc.c:808-864,lj_obj.h:100-146,lj_opt_fold.c:2443-2461,lj_asm_x86.h:1929-1972}"
+}

@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "四种LuaJIT分配方案在延迟与RSS间横向对照",
+  "subtitle": "从每 VM 零锁内置分配器到系统 jemalloc 与自定义 lua_Alloc，各维度收益与前提边界",
+  "badge": "方案对照",
+  "width": 1300,
+  "name_col_width": 184,
+  "name_col_title": "分配方案",
+  "columns": ["地址范围前提", "快路径与对齐", "空闲页归还 OS", "生产场景与代价"],
+  "rows": [
+    {
+      "name": "内置 lj_alloc",
+      "subtitle": "dlmalloc 变体",
+      "badge": "零锁默认",
+      "tone": "blue",
+      "cells": [
+        "非 GC64 低 2 GiB；GC64 低 47 位（128 TiB）",
+        "每 VM 独占 mstate 零锁；8 B 对齐",
+        "整段空（255 计数）或 top > 2 MiB 才收缩",
+        "吞吐最优；峰值后易滞留空闲池，宜配对象池"
+      ]
+    },
+    {
+      "name": "SYSMALLOC + glibc",
+      "subtitle": "ptmalloc2",
+      "badge": "排障常用",
+      "tone": "amber",
+      "cells": [
+        "需 LJ_GC64=1；依赖 47 位低半区（警惕 LA57）",
+        "16 B 对齐；经标准 realloc，单 Worker 无锁争",
+        "顶堆 malloc_trim 或大块 munmap，多 arena 滞留",
+        "便于 ASan/Valgrind 审计；小块延迟略增"
+      ]
+    },
+    {
+      "name": "SYSMALLOC + jemalloc",
+      "subtitle": "GC64 替换",
+      "badge": "RSS 治理",
+      "tone": "green",
+      "cells": [
+        "需 LJ_GC64=1；jemalloc 本身无地址范围硬保",
+        "16 B 对齐；Slab 按尺寸隔离，缓解跨周期钉死",
+        "dirty_decay_ms（默认 10 s）定时 madvise 退页",
+        "多 Worker 峰值后 RSS 回落快；需测 47 位与延迟"
+      ]
+    },
+    {
+      "name": "lua_newstate 定制",
+      "subtitle": "自写 lua_Alloc",
+      "badge": "硬配额",
+      "tone": "purple",
+      "cells": [
+        "非 GC64 x64 禁调（返 NULL）；GC64 全面开放",
+        "宿主封装配额计数、采样钩子或自定义 arena",
+        "由底层分配器决定；每次分配须守 checkptrGC",
+        "多租户沙箱硬限额、按租户核算防 OOM 传染"
+      ]
+    }
+  ],
+  "note": "依据 LuaJIT/src/lib_aux.c:334-398、src/lj_state.c:246-274、LuaJIT#414 与 jemalloc(3) 手册整理。"
+}

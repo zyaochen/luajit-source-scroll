@@ -1,0 +1,59 @@
+{
+  "type": "log_tape",
+  "title": "非GC64低2GiB与GC64低47位地址边界对照",
+  "subtitle": "NaN 装箱指针宽度决定 checkptrGC 合法区间，外部 48 位或 56 位 VA 必须被 mmap 守卫拦下",
+  "badge": "地址边界",
+  "width": 1220,
+  "panels": [
+    {
+      "label": "(a) x86-64 非 GC64（LJ_ALLOC_MBITS=31，checkptr31 仅允低 2 GiB）",
+      "replicas": [
+        {
+          "label": "非 GC64",
+          "role": "31 位 GCRef",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "<0x4000 禁区", "state": "conflict"},
+            {"idx": 2, "term": 1, "cmd": "MAP_32BIT 1GiB", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "probe 补至 2GiB", "state": "committed"},
+            {"idx": 4, "term": 47, "cmd": "2GiB..128TiB 越界", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "文本段、动态库与早期 C 堆挤占低 2 GiB 后，即使宿主机空闲 64 GiB 也会 OOM"
+    },
+    {
+      "label": "(b) LJ_GC64（LJ_ALLOC_MBITS=47，checkptr47 覆盖低 128 TiB）vs 48/56 位内核 VA",
+      "replicas": [
+        {
+          "label": "GC64 合法区",
+          "role": "47 位指针",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "<16KiB 禁区", "state": "conflict"},
+            {"idx": 2, "term": 47, "cmd": "0x4000..128TiB", "state": "committed"},
+            {"idx": 3, "term": 48, "cmd": "ARM64 128..256TiB", "state": "conflict"},
+            {"idx": 4, "term": 56, "cmd": "LA57 >128TiB", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "#671 故障",
+          "role": "mremap 搬移",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 47, "cmd": "初始 mmap <128TiB", "state": "committed"},
+            {"idx": 2, "term": 48, "cmd": "0xffffb7a0b010", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "checkptr47 要求 (addr>>47)==0 且 ((addr+size)>>47)==0；ARM64 mremap MAYMOVE 会把块搬进高半区"
+    }
+  ],
+  "note": "依据 LuaJIT/src/lj_def.h:107-110、src/lj_alloc.c:101-108 与 LuaJIT#671 实测地址 0xffffb7a0b010 绘制。"
+}
