@@ -1,0 +1,106 @@
+{
+  "type": "state_machine",
+  "title": "字节码原位拉黑状态转换与jit.on唯一解锁路径",
+  "subtitle": "lj_bc.h 相邻偏移原位改写、PROTO_ILOOP 置位与 jit.flush() 不解黑名单的源码事实",
+  "badge": "Blacklist 状态机",
+  "width": 1240,
+  "row_height": 215,
+  "states": [
+    {
+      "id": "hot",
+      "label": "可追踪热点",
+      "sub": "BC_FORL / LOOP / ITERL / FUNCF",
+      "row": 0,
+      "col": 0,
+      "tone": "blue",
+      "icon": "bolt"
+    },
+    {
+      "id": "jitted",
+      "label": "已编译原生迹",
+      "sub": "BC_JFORL / JLOOP / JITERL / JFUNCF",
+      "row": 0,
+      "col": 1,
+      "tone": "green",
+      "icon": "crown"
+    },
+    {
+      "id": "blackl",
+      "label": "永久拉黑 (ILOOP)",
+      "sub": "BC_IFORL / ILOOP / IITERL / IFUNCF",
+      "row": 1,
+      "col": 0,
+      "tone": "red",
+      "icon": "crash"
+    },
+    {
+      "id": "iterc",
+      "label": "ITERN 退化分支",
+      "sub": "ISNEXT→JMP + ITERN→ITERC (或 NOJIT)",
+      "row": 1,
+      "col": 1,
+      "tone": "amber",
+      "icon": "clock"
+    }
+  ],
+  "transitions": [
+    {
+      "from": "hot",
+      "to": "jitted",
+      "label": "trace_stop() 原位 +2 写入 traceno",
+      "tone": "green",
+      "curve": 18
+    },
+    {
+      "from": "jitted",
+      "to": "hot",
+      "label": "jit.flush() / flushall 调 trace_unpatch()",
+      "tone": "blue",
+      "dashed": true,
+      "curve": 18
+    },
+    {
+      "from": "hot",
+      "to": "blackl",
+      "label": "penalty > 60000: op + (BC_ILOOP-BC_LOOP)",
+      "tone": "red",
+      "curve": -16
+    },
+    {
+      "from": "blackl",
+      "to": "hot",
+      "label": "仅 jit.on(fn, true) → lj_trace_reenableproto()",
+      "tone": "green",
+      "curve": -16
+    },
+    {
+      "from": "blackl",
+      "to": "blackl",
+      "label": "jit.flush() 不解黑名单",
+      "tone": "red",
+      "dashed": true
+    },
+    {
+      "from": "hot",
+      "to": "iterc",
+      "label": "BC_ITERN 越界：有 ISNEXT 退 ITERC，无则 PROTO_NOJIT",
+      "tone": "amber",
+      "curve": 14
+    },
+    {
+      "from": "iterc",
+      "to": "hot",
+      "label": "仅 PROTO_NOJIT 可经 jit.on 恢复；ITERC 不逆转",
+      "tone": "slate",
+      "dashed": true,
+      "curve": -12
+    }
+  ],
+  "guards_title": "Blacklist 与解锁不变量（lj_trace.c / lj_dispatch.c）",
+  "guards": [
+    "1. 连锁传染：外层 Trace 录制撞到已拉黑的 BC_IFORL/ILOOP/IFUNCF 立刻抛 LJ_TRERR_BLACKL，加速外层也退避拉黑。",
+    "2. 解锁真相：lj_trace_flushall() 与 jit.flush(fn) 均不调 lj_trace_reenableproto()；唯一入口在 setptmode(LUAJIT_MODE_ON)。",
+    "3. 静默盲区：penalty_pc() 触发 blacklist_pc() 时不发 TRACE VM 事件，-jv 仅见前 10 次 abort，不会打印拉黑通知。"
+  ],
+  "note": "源码验证：LuaJIT/src/{lj_trace.c:187-201,380-419,lj_dispatch.c:225-235,lj_bc.h:228-237} 与 LuaJIT#232/#1545"
+}

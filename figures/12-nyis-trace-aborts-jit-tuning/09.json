@@ -1,0 +1,36 @@
+{
+  "type": "spacetime",
+  "title": "Kong闭包中止与table.foreach拉黑时序",
+  "subtitle": "两起公开事故的运行时演化：单条 BC_FNEW 拖垮热路由 vs 第 42,496 趟 ITERN 永久损毁",
+  "badge": "公开事故复盘",
+  "width": 1240,
+  "lane_height": 110,
+  "nodes": [
+    {"id": "req", "label": "热请求 / 宿主", "role": "Kong 路由 / foreach", "tone": "blue", "icon": "server"},
+    {"id": "rec", "label": "Trace 录制器", "role": "lj_record_ins", "tone": "amber", "icon": "bolt"},
+    {"id": "pen", "label": "退避与拉黑器", "role": "penalty_pc / blacklist_pc", "tone": "red", "icon": "crash"},
+    {"id": "interp", "label": "DynASM 解释器", "role": "热路径回退 / 执行", "tone": "slate", "icon": "clock"}
+  ],
+  "messages": [
+    {"from": "req", "to": "rec", "t1": 0.6, "t2": 1.3, "label": "Kong fields.lua:258 触发 TRACE 1545", "tone": "blue"},
+    {"from": "rec", "to": "pen", "t1": 1.8, "t2": 2.4, "label": "L295 遇 BC_FNEW(51) 抛 NYIBC 中止", "tone": "red"},
+    {"from": "pen", "to": "interp", "t1": 2.8, "t2": 3.5, "label": "后段 LRU 退解释器：0.1% 指令占 2.6% CPU，RPS 跌 10%", "tone": "red"},
+    {"from": "req", "to": "rec", "t1": 5.0, "t2": 5.7, "label": "#1545 空表调 table.foreach() 反复起录 BC_ITERN", "tone": "amber"},
+    {"from": "rec", "to": "pen", "t1": 6.1, "t2": 6.8, "label": "10 轮 LLEAVE 退避：72→…→~40k 趟破 60000", "tone": "amber"},
+    {"from": "pen", "to": "interp", "t1": 7.3, "t2": 8.0, "label": "旧版误将无 ISNEXT 的 ITERN 改写为 ITERC", "tone": "red"},
+    {"from": "interp", "to": "req", "t1": 8.4, "t2": 9.1, "label": "第 42,496 趟起永久抛 attempt to call a nil value", "tone": "red", "style": "drop"}
+  ],
+  "events": [
+    {"node": "rec", "t": 1.6, "label": "NYI: bytecode 51", "tone": "red", "kind": "crash", "pos": "above"},
+    {"node": "pen", "t": 7.1, "label": "第 11 次中止", "tone": "red", "kind": "crash", "pos": "above"},
+    {"node": "interp", "t": 9.4, "label": "b82d612fe6 改设 PROTO_NOJIT 修复", "tone": "green", "kind": "commit", "pos": "below"}
+  ],
+  "partitions": [
+    {"t1": 4.0, "t2": 4.5, "after_row": 0, "label": "事故分界：左 Kong 3.6 (2024) ｜ 右 LuaJIT #1545 (2026)"}
+  ],
+  "callouts": [
+    {"node": "req", "t": 3.4, "text": "隔离微基准未现；改 local 函数后恢复", "side": "top", "tone": "green"},
+    {"node": "pen", "t": 8.9, "text": "42,496 趟落入 calc/12.py [36894,44487]", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "证据来源：Kong Engineering Blog (2024-04-15) 与 LuaJIT/LuaJIT#1545 (2026-11-19)"
+}

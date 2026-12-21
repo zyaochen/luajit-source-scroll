@@ -1,0 +1,68 @@
+{
+  "type": "decision_tree",
+  "title": "命中NYI或C函数时的拼接与回退分流决策树",
+  "subtitle": "lj_ffrecord.c recff_nyi() 与 recff_stitch() 的精确分支判定",
+  "badge": "源码分流",
+  "width": 1200,
+  "nodes": [
+    {
+      "id": "entry",
+      "kind": "question",
+      "label": "录制遇到未录制 FastFunc / C 函数 / nyiu",
+      "detail": "BC_FUNCC / BC_FUNCCW 或 recff_nyi / recff_nyiu / recff_c",
+      "tone": "blue"
+    },
+    {
+      "id": "q_min",
+      "kind": "question",
+      "label": "J->cur.nins < minstitch + REF_BASE ?",
+      "detail": "上游默认 minstitch=0；OpenResty=3；APISIX=2",
+      "tone": "amber"
+    },
+    {
+      "id": "a_uv",
+      "kind": "antipattern",
+      "label": "抛 LJ_TRERR_TRACEUV 中止",
+      "detail": "trace too short：拒绝拼接并记入 HotPenalty 退避",
+      "tone": "red"
+    },
+    {
+      "id": "q_lua",
+      "kind": "question",
+      "label": "framedepth > 0 且调用帧为 Lua 帧？",
+      "detail": "且返回点下条指令非 CALLM/CALLMT/RETM/TSETM",
+      "tone": "blue"
+    },
+    {
+      "id": "q_spec",
+      "kind": "question",
+      "label": "属于禁拼接内置函数？",
+      "detail": "FF_error / FF_debug_sethook / FF_jit_flush",
+      "tone": "amber"
+    },
+    {
+      "id": "r_stitch",
+      "kind": "recommend",
+      "label": "执行 recff_stitch() 续体拼接",
+      "detail": "插入 lj_cont_stitch 帧，LJ_TRLINK_STITCH 截断并在返回后起新迹",
+      "tone": "green"
+    },
+    {
+      "id": "r_ret",
+      "kind": "antipattern",
+      "label": "LJ_TRLINK_RETURN 停止并回解释器",
+      "detail": "保存前半截 Trace，不建续体；每次调用完退回解释器慢路径",
+      "tone": "slate"
+    }
+  ],
+  "edges": [
+    {"from": "entry", "to": "q_min", "label": "进入 recff_nyi", "tone": "blue"},
+    {"from": "q_min", "to": "a_uv", "label": "是（过短）", "tone": "red"},
+    {"from": "q_min", "to": "q_lua", "label": "否（达标）", "tone": "green"},
+    {"from": "q_lua", "to": "r_ret", "label": "否（变参/非Lua帧）", "tone": "slate"},
+    {"from": "q_lua", "to": "q_spec", "label": "是", "tone": "blue"},
+    {"from": "q_spec", "to": "r_ret", "label": "是（禁拼接）", "tone": "red"},
+    {"from": "q_spec", "to": "r_stitch", "label": "否（允许拼接）", "tone": "green"}
+  ],
+  "note": "源码位置：LuaJIT/src/lj_ffrecord.c:110-195；字节码级 NYIBC (BC_FNEW/BC_UCLO) 直接抛异常不进此树"
+}

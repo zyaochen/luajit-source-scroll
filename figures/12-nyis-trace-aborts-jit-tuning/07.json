@@ -1,0 +1,50 @@
+{
+  "type": "quorum_ring",
+  "title": "15项jit.opt参数与三大硬件架构硬顶交集",
+  "subtitle": "容量预算、热度与展开阈值同 16 位 IRRef1 / x86-64 出口桩 / MCode 上限的制约关系",
+  "badge": "参数与硬顶",
+  "mode": "quorum",
+  "width": 1240,
+  "body_height": 470,
+  "center_label": "安全调优域",
+  "center_sub": "零下溢 · 零刷表",
+  "nodes": [
+    {"id": "maxtrace", "label": "maxtrace", "tag": "1000→8000 (顶65535)", "x": 0.22, "y": 0.20, "tone": "blue"},
+    {"id": "maxmcode", "label": "maxmcode", "tag": "2→40 MiB / 64KiB区", "x": 0.42, "y": 0.18, "tone": "blue"},
+    {"id": "minstitch", "label": "minstitch", "tag": "0→3 (防短迹拼接)", "x": 0.34, "y": 0.44, "tone": "green"},
+    {"id": "maxrecord", "label": "maxrecord", "tag": "4000→16000 (硬顶32766)", "x": 0.64, "y": 0.22, "tone": "red"},
+    {"id": "maxirconst", "label": "maxirconst", "tag": "500→1000 (硬顶32765)", "x": 0.78, "y": 0.48, "tone": "red"},
+    {"id": "maxsnap", "label": "maxsnap", "tag": "500 (x86硬顶511)", "x": 0.62, "y": 0.72, "tone": "red"},
+    {"id": "hotloop", "label": "hotloop/exit", "tag": "56 / 10 / tryside=4", "x": 0.34, "y": 0.78, "tone": "amber"},
+    {"id": "unroll", "label": "4类unroll", "tag": "inst4/loop15/call3/rec2", "x": 0.18, "y": 0.56, "tone": "amber"}
+  ],
+  "groups": [
+    {"label": "缓存与 MCode 容量池", "members": ["maxtrace", "maxmcode", "minstitch"], "tone": "blue"},
+    {"label": "16 位 IRRef1 与出口桩硬顶区", "members": ["maxrecord", "maxirconst", "maxsnap"], "tone": "red"},
+    {"label": "热度触发与展开收敛域", "members": ["hotloop", "unroll"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "maxtrace", "to": "maxmcode", "label": "按 2-4 KiB/迹 同步扩容", "tone": "blue"},
+    {"from": "maxrecord", "to": "maxirconst", "label": "共用 16 位 IRRef1", "tone": "red", "dashed": true},
+    {"from": "unroll", "to": "maxrecord", "label": "展开放大单迹 IR", "tone": "amber"},
+    {"from": "hotloop", "to": "minstitch", "label": "决定预热与拼接粒度", "tone": "green", "dashed": true}
+  ],
+  "side_notes": [
+    {
+      "title": "硬顶 #1：IRRef1",
+      "text": "REF_DROP-REF_FIRST=32766；maxirconst>32768 下溢绕回 42.9 亿（#1540/#1557）",
+      "tone": "red"
+    },
+    {
+      "title": "硬顶 #2：x86 出口桩",
+      "text": "32x16=512（有效 <=511），超出必报 SNAPOV",
+      "tone": "amber"
+    },
+    {
+      "title": "联动法则",
+      "text": "单增 maxtrace 而不增 maxmcode，会提前撞 2048 KiB 触发 MCODEAL 刷表",
+      "tone": "blue"
+    }
+  ],
+  "note": "全部常量与钳位校验核自 lj_jit.h、lib_jit.c:481-511、lj_asm_x86.h:54 与 calc/12.py"
+}

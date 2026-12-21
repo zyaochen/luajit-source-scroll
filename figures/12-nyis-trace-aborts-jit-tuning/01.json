@@ -1,0 +1,72 @@
+{
+  "type": "evolution_chain",
+  "title": "NYI触发中止到永久拉黑与参数调优的全链路闭环",
+  "subtitle": "LuaJIT 2.1 (b82d612fe6) 录制失败处置链：退避、拼接、拉黑与调优",
+  "badge": "LJT-12 · 全景",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "阶段 1 · 触发",
+      "title": "命中 NYI 或越界",
+      "problem": "104 字节码含 BC_FNEW/BC_UCLO 绝对 NYI；233 标库有 108 项无录制器",
+      "breakthrough": "recff_nyi 校验 minstitch 后尝试 Trace Stitching 跨 C 拼接",
+      "new_pain": "短迹报 TRACEUV，未拼接热点退回解释器执行",
+      "tone": "blue"
+    },
+    {
+      "era": "阶段 2 · 中止",
+      "title": "35 类 TraceError 抛异常",
+      "problem": "lj_trace_err 抛 LUA_ERRRUN 由 lj_vm_cpcall 接管并回滚 MCode",
+      "breakthrough": "RETRY 立即设 hotcount=1 重试，MCODELM 换区续编",
+      "new_pain": "其余根迹中止进入 penalty_pc 指数退避，频繁中止烧 CPU",
+      "tone": "amber"
+    },
+    {
+      "era": "阶段 3 · 拉黑",
+      "title": "HotPenalty 越界永久拉黑",
+      "problem": "64 槽环形表从 72 起左移倍增加 0..15 抖动，第 11 次破 60000",
+      "breakthrough": "blacklist_pc 原位改写 BC_FORL/LOOP/FUNCF 为 I* 解释版止损",
+      "new_pain": "jit.flush() 不解黑名单；>64 并发热点驱逐槽位成活锁风暴",
+      "tone": "red"
+    },
+    {
+      "era": "阶段 4 · 治理",
+      "title": "消 NYI 与 jit.opt 调优",
+      "problem": "上游 maxtrace=1000 / maxmcode=2048 KiB 易在多态网关刷表",
+      "breakthrough": "OpenResty 放宽至 8000 / 40960 KiB / minstitch=3，APISIX 4000",
+      "new_pain": "越过 16 位 IRRef1 上限 32766/32768 会触发下溢瘫痪或断言崩",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "诊断先行：-jv 与 -jdump=+a",
+      "detail": "定位真实中止 PC 与 LJ_TRERR_* 码，区分可拼接 C 调用与致命 NYIBC",
+      "tone": "blue"
+    },
+    {
+      "title": "热路径除雷：替换 NYI 原语",
+      "detail": "消除热路径闭包 BC_FNEW，用 plain find/ngx.re/FFI/string.buffer 替代",
+      "tone": "green"
+    },
+    {
+      "title": "定向解封：jit.on(fn, true)",
+      "detail": "仅 LUAJIT_MODE_ON 调 lj_trace_reenableproto，裸 jit.flush 无效",
+      "tone": "amber"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "2026 勘误",
+      "text": "pairs() 与 next() 早在 2.1 经 BC_ISNEXT/BC_ITERN 与 recff_next 支持 JIT（小端），勿抄 2013 旧表",
+      "tone": "teal"
+    },
+    {
+      "title": "架构硬顶",
+      "text": "x86-64 共享出口桩上限 32x16=512（最多 511），调大 maxsnap 无法突破",
+      "tone": "red"
+    }
+  ],
+  "note": "数据核自 LuaJIT/src/{lj_traceerr.h,lj_trace.c,lj_ffrecord.c,lj_jit.h} (b82d612fe6) 与 calc/12.py"
+}

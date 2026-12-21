@@ -1,0 +1,75 @@
+{
+  "type": "decision_tree",
+  "title": "生产网关jit.opt.start分场景调优决策树",
+  "subtitle": "依据 -jv / -jdump 线上症状反推参数改动与代码修复优先级",
+  "badge": "调优指南",
+  "width": 1240,
+  "nodes": [
+    {
+      "id": "root",
+      "kind": "question",
+      "label": "线上捕获 CPU 偏高或 [TRACE flush]",
+      "detail": "先开 jit.v / OpenResty XRay 区分 NYI 中止、缓存刷表与展开受限",
+      "tone": "blue"
+    },
+    {
+      "id": "q_nyi",
+      "kind": "question",
+      "label": "热路径存在 NYIBC / recff_nyi / BLACKL？",
+      "detail": "如 BC_FNEW 闭包、string.gsub、C API 非 FFI 调用",
+      "tone": "red"
+    },
+    {
+      "id": "r_code",
+      "kind": "recommend",
+      "label": "优先改代码消 NYI，而非盲调参数",
+      "detail": "提 local 函数、换 plain find/ngx.re/FFI/string.buffer；设 minstitch=2..3 止短迹",
+      "tone": "green"
+    },
+    {
+      "id": "q_flush",
+      "kind": "question",
+      "label": "周期出现 [TRACE flush] 或 MCODEAL？",
+      "detail": "Trace 数撞 maxtrace 或 MCode 撞 2048 KiB 触发全量清空",
+      "tone": "amber"
+    },
+    {
+      "id": "r_pool",
+      "kind": "recommend",
+      "label": "成对扩容 maxtrace 与 maxmcode",
+      "detail": "OpenResty 级: maxtrace=8000, maxmcode=40960；APISIX 级: 4000 / 4000..16384",
+      "tone": "green"
+    },
+    {
+      "id": "q_long",
+      "kind": "question",
+      "label": "频繁报 TRACEOV / SNAPOV / LUNROLL？",
+      "detail": "长插件链或大模板代码超单迹 4000 IR 或 500 常量",
+      "tone": "amber"
+    },
+    {
+      "id": "r_ir",
+      "kind": "recommend",
+      "label": "安全区内放宽单迹预算",
+      "detail": "maxrecord=8000..16000 (严禁 >32766)，maxirconst=1000..2000 (严禁 >32765)",
+      "tone": "green"
+    },
+    {
+      "id": "a_anti",
+      "kind": "antipattern",
+      "label": "反模式：无上限拉高参数或盲目 jit.flush()",
+      "detail": "maxirconst>32768 致全站 TRACEOV；裸 jit.flush 不解 ILOOP 黑名单且制造预热抖动",
+      "tone": "red"
+    }
+  ],
+  "edges": [
+    {"from": "root", "to": "q_nyi", "label": "第一步排查", "tone": "blue"},
+    {"from": "q_nyi", "to": "r_code", "label": "是", "tone": "green"},
+    {"from": "q_nyi", "to": "q_flush", "label": "否", "tone": "amber"},
+    {"from": "q_flush", "to": "r_pool", "label": "是", "tone": "green"},
+    {"from": "q_flush", "to": "q_long", "label": "否", "tone": "amber"},
+    {"from": "q_long", "to": "r_ir", "label": "是", "tone": "green"},
+    {"from": "q_long", "to": "a_anti", "label": "超硬顶或盲刷", "tone": "red"}
+  ],
+  "note": "参考配置：openresty/luajit2 v2.1-20261117 与 apache/apisix apisix/init.lua；x86-64 下 maxsnap 勿超 511"
+}

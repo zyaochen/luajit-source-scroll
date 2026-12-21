@@ -1,0 +1,98 @@
+{
+  "type": "matrix_diff",
+  "title": "35种Trace中止枚举按编译阶段与后果七类对照",
+  "subtitle": "LuaJIT/src/lj_traceerr.h 全部 35 项 TREDEF 的触发源、重试与惩罚行为",
+  "badge": "全枚举",
+  "width": 1240,
+  "name_col_title": "阶段分组 (计数)",
+  "name_col_width": 175,
+  "col_weights": [1.3, 1.35, 0.95, 1.15],
+  "columns": ["全部 LJ_TRERR_* 枚举", "核心触发条件与源码上限", "退避 / 重试策略", "首要治理手段"],
+  "rows": [
+    {
+      "name": "基础录制 (8)",
+      "subtitle": "Recording",
+      "badge": "高频",
+      "tone": "blue",
+      "cells": [
+        "RECERR / TRACEUV / TRACEOV / STACKOV / SNAPOV / BLACKL / RETRY / NYIBC",
+        "maxrecord=4000、maxirconst=500、LJ_MAX_JSLOTS=250、maxsnap=500、BC_FNEW/UCLO",
+        "RETRY 设 hotcount=1 立即重录；其余入 HotPenalty",
+        "清 NYIBC、降展开或适度调大 maxrecord/minstitch"
+      ]
+    },
+    {
+      "name": "循环录制 (3)",
+      "subtitle": "Loop ops",
+      "badge": "正常",
+      "tone": "teal",
+      "cells": [
+        "LLEAVE / LINNER / LUNROLL",
+        "根迹未回环离开、撞入未编译内循环、loopunroll=15 耗尽或内循环单趟 >24 IR",
+        "LLEAVE/LINNER 满 2x72 后允许外层展开短内循环",
+        "正常预热信号；若持续高频需查低趟数循环或改 OR(100)"
+      ]
+    },
+    {
+      "name": "调用返回 (6)",
+      "subtitle": "Calls/returns",
+      "badge": "边界",
+      "tone": "amber",
+      "cells": [
+        "BADTYPE / CJITOFF / CUNROLL / DOWNREC / NYIFFU / NYIRETL",
+        "参数错型、PROTO_NOJIT、callunroll=3、下递归重启、ffi.typeof 非 cdata、返低帧",
+        "DOWNREC 立即在 RET* 处重开根迹；其余入退避",
+        "避免 pcall 跨帧返回；收窄递归深度或拆循环"
+      ]
+    },
+    {
+      "name": "表索引 (4)",
+      "subtitle": "Indexed",
+      "badge": "数据",
+      "tone": "slate",
+      "cells": [
+        "STORENN / NOMM / IDXLOOP / NYITMIX",
+        "nil/NaN 键写表、缺元方法、元表链超 LJ_MAX_IDXCHAIN=100、稀疏稠密混用",
+        "入 HotPenalty；反复命中将拉黑所在热循环",
+        "消除 NaN 键、缩短 __index 链、规整表结构"
+      ]
+    },
+    {
+      "name": "FFI CData (3)",
+      "subtitle": "C data",
+      "badge": "FFI",
+      "tone": "purple",
+      "cells": [
+        "NOCACHE / NYICONV / NYICALL",
+        "符号未入缓存、不支持的 C 类型转换、变参/结构体传值等 C 调用签名",
+        "入 HotPenalty（另回调黑名单表报 BLACKL）",
+        "传指针避值传递结构体、提前缓存 ffi.C 符号"
+      ]
+    },
+    {
+      "name": "IR 优化 (3)",
+      "subtitle": "Optimizations",
+      "badge": "循环",
+      "tone": "amber",
+      "cells": [
+        "GFAIL / PHIOV / TYPEINS",
+        "守卫恒假、PHI 超过 LJ_MAX_PHI=64、循环携带变量类型交替翻转",
+        "TYPEINS/GFAIL 在 instunroll=4 内回滚展开续录",
+        "保持热循环内槽位类型单一，拆分过多活跃局部量"
+      ]
+    },
+    {
+      "name": "汇编生成 (8)",
+      "subtitle": "Assembler",
+      "badge": "后端",
+      "tone": "red",
+      "cells": [
+        "MCODEAL / MCODEOV / MCODELM / SPILLOV / BADRA / NYIIR / NYIPHI / NYICOAL",
+        "超 sizemcode=64 KiB 或 maxmcode=2048 KiB、溢出槽满、x86 出口超 511",
+        "MCODELM 换新 MCode 区重试；MCODEAL 触发全量 flushall",
+        "调大 maxmcode 至 16-40 MiB，切分过长热点 Trace"
+      ]
+    }
+  ],
+  "note": "精确核对 LuaJIT/src/lj_traceerr.h (35 项) 与全仓 grep 引用位置；历史文章所称 NYIFF/NYICF 现统一经 recff_nyi 走拼接或 TRACEUV"
+}

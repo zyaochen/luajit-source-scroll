@@ -1,0 +1,86 @@
+{
+  "type": "matrix_diff",
+  "title": "2026年LuaJIT标准库与字节码JIT支持矩阵",
+  "subtitle": "上游 LuaJIT 2.1 (b82d612fe6) 233 个标库函数与 104 条字节码逐项核对",
+  "badge": "实盘点",
+  "width": 1240,
+  "name_col_title": "模块 / 类别",
+  "name_col_width": 195,
+  "col_weights": [0.75, 1.35, 1.35, 1.15],
+  "columns": ["可JIT/总数", "已支持原生录制", "部分 NYI (recff_nyiu)", "仍未录制 / 替代方案"],
+  "rows": [
+    {
+      "name": "字节码 (104条)",
+      "subtitle": "lj_record.c",
+      "badge": "核心",
+      "tone": "blue",
+      "cells": [
+        "100 / 104",
+        "算术/表读写/FORL/ITERL/ITERN(小端)/FUNCF/FUNCV",
+        "BC_VARG 动态变参(非 select)、大端 BC_ITERN",
+        "绝对 NYI：BC_FNEW(51)、BC_UCLO(50) → 提至模块顶层"
+      ]
+    },
+    {
+      "name": "base & coroutine",
+      "subtitle": "lib_base.c",
+      "badge": "勘误",
+      "tone": "teal",
+      "cells": [
+        "19 / 37",
+        "pairs/ipairs/next/pcall/xpcall/rawget/unpack/type",
+        "tonumber 非10进制、select 动态索引、getfenv 非0、tostring 表",
+        "coroutine.yield/resume/wrap、error/load/print → 隔离冷路径"
+      ]
+    },
+    {
+      "name": "string & buffer",
+      "subtitle": "lib_string/buffer.c",
+      "badge": "高频",
+      "tone": "amber",
+      "cells": [
+        "26 / 34",
+        "byte/char/sub/rep/lower/upper/len + buffer 16 方法",
+        "string.find 带模式串、format %p 或 %s 非字符串、put 杂类型",
+        "gsub/gmatch/match/dump、buffer.new → 用 ngx.re / 复用 buf"
+      ]
+    },
+    {
+      "name": "table (+OpenResty)",
+      "subtitle": "lib_table.c",
+      "badge": "扩展",
+      "tone": "green",
+      "cells": [
+        "9/12 (+4)",
+        "concat/new/clear + LUA(remove/move/foreach) + OR(clone/nkeys/isempty/isarray)",
+        "table.insert 3 参中间插入触发 recff_nyiu",
+        "table.sort/maxn/pack → 热路径写数组推入 t[#t+1]=v"
+      ]
+    },
+    {
+      "name": "math & bit",
+      "subtitle": "lib_math/bit.c",
+      "badge": "满编",
+      "tone": "green",
+      "cells": [
+        "36 / 40",
+        "bit 全 12 项 + math 22 项 + deg/rad (LUA)",
+        "bit.tohex 非整型/异常宽度触发 recff_nyiu",
+        "math.frexp/modf/fmod (ASM无REC)、randomseed → 算术改写"
+      ]
+    },
+    {
+      "name": "ffi & io/os/debug/jit",
+      "subtitle": "lib_ffi/io/os/debug/jit",
+      "badge": "边界",
+      "tone": "red",
+      "cells": [
+        "35 / 110",
+        "ffi 30 项(new/cast/copy/fill/string/算术) + io.write/flush + debug.getmetatable",
+        "ffi.typeof 非 cdata 报 NYIFFU；C 回调指针报 BLACKL",
+        "os.* 全 11 项、jit.* 全 21 项、io.open/read → 经 FFI 直调"
+      ]
+    }
+  ],
+  "note": "统计来自 LuaJIT/src/lib_*.c (b82d612fe6) 合计 117 REC + 8 LUA = 125/233 (53.6%)；openresty/luajit2 另增 6 项 REC"
+}

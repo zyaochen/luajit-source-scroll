@@ -1,0 +1,75 @@
+{
+  "type": "log_tape",
+  "title": "64槽HotPenalty环形退避轨迹与驱逐风暴",
+  "subtitle": "penalty_pc() 指数退避（72 → 60000）对比 >64 热点 PC 相互覆盖的活锁场景",
+  "badge": "退避与风暴",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "场景 A：单热点 PC 正常退避（第 11 次中止越过 PENALTY_MAX=60000 触发拉黑）",
+      "callout": "循环每次减 2，10,000 次蒙特卡洛在 37,059–44,286 趟（中位 40,653）精准落入黑名单",
+      "replicas": [
+        {
+          "label": "零抖动 (+0)",
+          "role": "val<<1",
+          "tone": "blue",
+          "commit_idx": 9,
+          "entries": [
+            {"idx": 1, "term": "56趟", "cmd": "72", "state": "committed"},
+            {"idx": 2, "term": "93趟", "cmd": "144", "state": "committed"},
+            {"idx": 3, "term": "166趟", "cmd": "288", "state": "committed"},
+            {"idx": 4, "term": "311趟", "cmd": "576", "state": "committed"},
+            {"idx": 5, "term": "600趟", "cmd": "1152", "state": "committed"},
+            {"idx": 6, "term": "1177趟", "cmd": "2304", "state": "committed"},
+            {"idx": 7, "term": "2330趟", "cmd": "4608", "state": "committed"},
+            {"idx": 8, "term": "4635趟", "cmd": "9216", "state": "committed"},
+            {"idx": 9, "term": "9244趟", "cmd": "18432", "state": "committed"},
+            {"idx": 10, "term": "18461趟", "cmd": "36864", "state": "normal"},
+            {"idx": 11, "term": "36894趟", "cmd": "BLACKL", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "最大抖动 (+15)",
+          "role": "val<<1+15",
+          "tone": "amber",
+          "commit_idx": 9,
+          "entries": [
+            {"idx": 1, "term": "56趟", "cmd": "72", "state": "committed"},
+            {"idx": 2, "term": "93趟", "cmd": "159", "state": "committed"},
+            {"idx": 3, "term": "173趟", "cmd": "333", "state": "committed"},
+            {"idx": 4, "term": "340趟", "cmd": "681", "state": "committed"},
+            {"idx": 5, "term": "681趟", "cmd": "1377", "state": "committed"},
+            {"idx": 6, "term": "1370趟", "cmd": "2769", "state": "committed"},
+            {"idx": 7, "term": "2755趟", "cmd": "5553", "state": "committed"},
+            {"idx": 8, "term": "5532趟", "cmd": "11121", "state": "committed"},
+            {"idx": 9, "term": "11093趟", "cmd": "22257", "state": "committed"},
+            {"idx": 10, "term": "22222趟", "cmd": "44529", "state": "normal"},
+            {"idx": 11, "term": "44487趟", "cmd": "BLACKL", "state": "conflict"}
+          ]
+        }
+      ]
+    },
+    {
+      "label": "场景 B：80 个并发中止 PC 争夺 64 槽环形表（penaltyslot = (slot+1) & 63 反复驱逐）",
+      "callout": "PC#00 槽位在二次命中前被 PC#64 覆盖，退避永远重置回 PENALTY_MIN=72，永不拉黑且无限重录",
+      "replicas": [
+        {
+          "label": "penalty[0..63]",
+          "role": "1024 B 环",
+          "tone": "red",
+          "entries": [
+            {"idx": 0, "term": "被覆写", "cmd": "PC64:72", "state": "conflict"},
+            {"idx": 1, "term": "被覆写", "cmd": "PC65:72", "state": "conflict"},
+            {"idx": 2, "term": "被覆写", "cmd": "PC66:72", "state": "conflict"},
+            {"idx": 3, "term": "被覆写", "cmd": "PC67:72", "state": "conflict"},
+            {"idx": 15, "term": "被覆写", "cmd": "PC79:72", "state": "conflict"},
+            {"idx": 16, "term": "暂存", "cmd": "PC16:72", "state": "normal"},
+            {"idx": 63, "term": "暂存", "cmd": "PC63:72", "state": "normal"},
+            {"idx": 0, "term": "重入", "cmd": "PC00:72", "state": "ghost"}
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "精确复算见 calc/12.py；LuaJIT#1545 实测第 42,496 趟触发拉黑，正好落在 36,894–44,487 区间"
+}
