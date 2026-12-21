@@ -347,7 +347,7 @@ Lua 的协程是非对称、有栈、协作式的轻量执行流。OpenResty 能
 | `exdata` / `exdata2` | 无 | 96..111（16 B） | 无 |
 | 合计 | 96 B | 112 B | 64 B |
 
-所有协程经 `glref` 共享唯一一份 `global_State`（实测 744 B，外包 `GG_State` 6,376 B；OpenResty 为 752 B 与 6,432 B），共享字符串池、39 槽 `gcroot`、`nilnode`、`uvhead` 与 MCode；主线程 `mainthread` 带 `LJ_GC_FIXED | LJ_GC_SFIXED` 永不回收，同时 `cpluaopen` 另建 `g->vmthref` 线程隔离 VM 事件与 `__gc` 终结器执行环境。偏移 10 的 `dummy_ffid = FF_C` 与 `GCfunc->ffid` 同偏移，使空栈底部的自身哨兵槽在 `curr_funcisL(L)` 下无分支安全判假。
+所有协程经 `glref` 共享唯一一份 `global_State`（实测 744 B，外包 `GG_State` 在 ARM64 为 6,376 B、x86-64 为 6,384 B；OpenResty 在 ARM64 为 752 B 与 6,432 B），共享字符串池、39 槽 `gcroot`、`nilnode`、`uvhead` 与 MCode；主线程 `mainthread` 带 `LJ_GC_FIXED | LJ_GC_SFIXED` 永不回收，同时 `cpluaopen` 另建 `g->vmthref` 线程隔离 VM 事件与 `__gc` 终结器执行环境。偏移 10 的 `dummy_ffid = FF_C` 与 `GCfunc->ffid` 同偏移，使空栈底部的自身哨兵槽在 `curr_funcisL(L)` 下无分支安全判假。
 
 ![lua_State 协程栈与全局状态共享原型但隔离调用帧与上值](assets/04-closures-upvalues-metatables-coroutines/fig-08.svg)
 
@@ -432,13 +432,13 @@ f(); f() -- 离开 do 块后 uv 已闭合，重跑旧 Trace 写新表漏屏障
 
 修复前，`pcall`/`xpcall` 汇编快路径不做栈检查，且存在两条隐形吃槽路径：解包首参数 `__call` 元方法推进 1 槽，`setmetatable({}, {__call = pcall})()` 形成无限自循环写穿栈尾直致 SIGSEGV；而在默认 `LJ_FR2=1` 下常规 `pcall` 自身也增 1 槽，把 `pcall` 挂作 `__newindex`（常规 `__newindex` 已耗尽旧 `LJ_STACK_EXTRA`）并叠加 `__call` 或变参 `BC_IFUNCV` 时直接冲到 `LJ_STACK_EXTRA + 2` 越界覆写相邻堆块，同时 ARM64/MIPS64 的 `BC_IFUNCV` 与 `lj_dispatch.c:call_init` 对 `PROTO_VARARG` 均存在 1 槽差一漏算。
 
-上游分两步根治：2023 年 9 月 21 日（commit `d1a2fef8a8`）将 `LJ_STACK_EXTRA` 从 `5 + 2*LJ_FR2` 增厚为 `5 + 3*LJ_FR2`（8 槽）并修补 `BC_IFUNCV`/`call_init` 差一检查；2023 年 11 月 12 日（commit `a4c1640432`）在验证链式 `pcall(pcall, ...)` 仍可在 `LJ_FR2` 穿栈后，在全部 5 套汇编后端为 `pcall`/`xpcall` 补齐栈检查，彻底封堵穿栈通道 [[26]](https://github.com/LuaJIT/LuaJIT/commit/a4c1640432a9d8a60624cdc8065b15078c228e36)。
+上游分两步根治：2023 年 9 月 21 日（commit `d1a2fef8a8`）将 `LJ_STACK_EXTRA` 从 `5 + 2*LJ_FR2` 增厚为 `5 + 3*LJ_FR2`（8 槽）并修补 `BC_IFUNCV`/`call_init` 差一检查；2023 年 11 月 12 日（commit `a4c1640432` 及其随后的 `v2.1` 合并提交）在验证链式 `pcall(pcall, ...)` 仍可在 `LJ_FR2` 穿栈后，为全架构汇编后端（`v2.0` 5 份与 `v2.1` 新增 64 位 `.dasc`）的 `pcall`/`xpcall` 补齐栈检查，彻底封堵穿栈通道 [[26]](https://github.com/LuaJIT/LuaJIT/commit/a4c1640432a9d8a60624cdc8065b15078c228e36)。
 
 ### 5.3 【公开事故】LuaJIT 协程栈溢出期 `BC_IFUNCF` 越界与错误处理器二次溢出（`LuaJIT#1152` / CVE-2024-25178，2024）及 2026 年重定位演进
 
 2024 年 1 月 29 日，`pwnhacker0x18` 通过模糊测试提交 `#1152`（编号 CVE-2024-25178），AddressSanitizer 在 `gc_sweep` 捕获全局缓冲越界读，并在 `lj_strfmt_pushvf` → `setgcVraw` 触发非法写段错误 [[27]](https://github.com/LuaJIT/LuaJIT/issues/1152) [[29]](https://nvd.nist.gov/vuln/detail/CVE-2024-25178)。根因在于递归逼近 `LJ_STACK_MAX = 65500` 时，`BC_IFUNCF` 已把 `L->base` 推至新帧导致 `curr_topL(L) > maxstack`，随后溢出抛错或 `xpcall` 错误处理器直接向 `L->top++` 写入错误串砸穿栈尾、破坏相邻堆对象。
 
-2024 年 2 月 4 日，Mike Pall 与 Peter Cawley 以 commit `defe61a567` 重构整个栈溢出处理流程：检测 `L->top > maxstack` 时拉回 `L->top = L->base` 并将违规帧替换为 `dummy` 线程帧；首次溢出扩出 41 槽应急空间（后正式命名为 `LJ_STACK_ERREX`）供错误处理器运行；若错误处理器自身再溢出则跳过回调直抛 `LUA_ERRERR`。该修复同步合入 OpenResty `luajit2`（`v2.1-20240815` 起）与 Tarantool。
+2024 年 2 月 4 日，Mike Pall 与 Peter Cawley 以 commit `defe61a567` 重构整个栈溢出处理流程：检测 `L->top > maxstack` 时拉回 `L->top = L->base` 并将违规帧替换为 `dummy` 线程帧；首次溢出扩出 41 槽应急空间（后正式命名为 `LJ_STACK_ERREX`）供错误处理器运行；若错误处理器自身再溢出则跳过回调直抛 `LUA_ERRERR`。该修复同步合入 OpenResty `luajit2`（`v2.1-20240314` 起）与 Tarantool。
 
 而在 2026 年 2 月 11 日，上游又经 commit `233ad24035`（`#1435`）修掉了潜伏多年的 `resizestack` 单位错配缺陷：原代码用 `(size_t)(mref(G(L)->jit_base, char) - (char *)oldst) < oldsize` 判断 `jit_base` 是否在旧栈中，把左侧字节差和右侧槽数直接比较，漏乘了 `sizeof(TValue) = 8`。按 `calc/04.py` 核算，这导致 87.5% 的栈区间被漏判（48 槽初始栈仅前 6 槽里的 `jit_base` 会被平移，第 6..47 槽在栈搬迁后直接沦为悬垂指针）。
 

@@ -53,7 +53,7 @@
         "无 exdata 槽，无 resetthread，每协程建 _G+MT",
         "lua_State +16 B 挂 r/coctx，1024 槽回收复用",
         "lj_obj.h / lib_base.c / lj_api.c",
-        "省 664 B 分配与查表；resetthread 不缩已扩栈"
+        "省 656 B 分配与查表；resetthread 不缩已扩栈"
       ]
     },
     {

@@ -183,7 +183,7 @@ Side Trace 从父 Trace 的热 Guard 侧退衍生，头部是一串带 `IRSLOAD_
 
 ### 3.2 退出口桩的相反取舍：共享桩组 vs 每 Trace 尾段私有桩
 
-- **x86-64：跨 Trace 共享于 `mcbot`，上限 512 出口**。`asm_exitstub_gen()`（`src/lj_asm_x86.h:9-48`）在 MCode 低端按每组 `EXITSTUBS_PER_GROUP = 32` 槽、槽距 4 B（2 B `jmp short` + 2 B `push imm8`）生成共享桩，最大前向短跳 `(2 + 2) * 31 - 2 = 122` B ≤ 127 B；组尾补 2 B 高字节 `push` 与 5 B 直接 `jmp`（超 ±2 GiB 时切 6 B RIP 相对间接跳，读取组 0 前预埋的 16 B 指针表），每组 133 B（直接）或 134 B（间接），16 组共支持 512 个出口，所有 Trace 共享，单条 Guard 仅需 6 B `jcc rel32`。
+- **x86-64：跨 Trace 共享于 `mcbot`，上限 512 出口**。`asm_exitstub_gen()`（`src/lj_asm_x86.h:9-48`）在 MCode 低端按每组 `EXITSTUBS_PER_GROUP = 32` 槽、槽距 4 B（2 B `jmp short` + 2 B `push imm8`）生成共享桩，最大前向短跳 `(2 + 2) * 31 - 2 = 122` B ≤ 127 B；组尾补 2 B 高字节 `push` 与 5 B 直接 `jmp`（超 ±2 GiB 时切 6 B RIP 相对间接跳，读取组 0 前预埋的 16 B 指针表），每组 133 B（直接）或 134 B（间接），16 组共排布 512 个桩位（`asm_exitstub_setup` 对 `nsnap >= 512` 报 `LJ_TRERR_SNAPOV`，单条 Trace 有效出口上限 511 个，编号 0..510），所有 Trace 共享，单条 Guard 仅需 6 B `jcc rel32`。
 - **ARM64：每条 Trace 尾段私有桩**。ARM64 条件分支 `B.cc`/`CBZ`/`CBNZ` 仅具 ±1 MiB（`S19`）跳距，`TBZ`/`TBNZ` 更只有 ±32 KiB（`S14`），远端共享桩不可达。`asm_exitstub_setup()`（`src/lj_asm_arm64.h:51-77`）直接在每条 Trace 尾端贴身放置私有桩：每出口 1 条 4 B `BL` 指向桩头 3 条公共指令（`str lr,[sp]; bl lj_vm_exit_handler; movz w0, traceno`），若超 ±128 MiB 则切 4 条间接跳板（经 `GL` 读 `LJ_K64_VM_EXIT_HANDLER` 后调 `BLR_AUTH`，`arm64e` 自动编 `BLRAAZ`）。16 快照私有桩仅占 76 B（直接）或 80 B（间接），且因 `traceno` 已内置于桩头，`emit_setvmstate` 直接置空 [[9]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_emit_arm64.h)。
 
 ### 3.3 x86-64 专属打磨：`ra_left`、`asm_lea`、`flagmcp` 与 128 B 小循环二次对齐
@@ -223,7 +223,7 @@ LuaJIT 按 `sizemcode`（默认 64 KiB）整块 `mmap`，以 16 B 单链表头 `
 
 1. **低端 `mcbot` 向上生长**：首 16 B 放 `MCLink`；紧邻处由 `lj_err_register_mcode()`（`src/lj_err.c:557-629`）拷贝并修补 60 B DWARF2 展开模板（32 B CIE + 24 B FDE + 4 B Final FDE，LP64）并调 `__register_frame()` 注册，使异常展开零开销穿过 JIT 帧（详见[LJT-07](./07-lua-c-api-stack-pcall-exceptions.md)）[[15]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_err.c)。每块固定头部元信息 76 B；x86-64 在其上陆续追加共享退出口桩组与 64 位常量池，经 `lj_mcode_commitbot()` 提交。
 2. **高端 `mctop` 向下生长与红区检查**：`lj_mcode_reserve()` 返回 `mctop` 与 `mcbot`，在 `as->mclim = as->mcbot + MCLIM_REDZONE` 设红区（64 个 `MCode` 单位：x86-64 为 64 B，ARM64 为 256 B），每条 IR 仅查一次 `checkmclim()`。提交用 `lj_mcode_commit()` 推进 `mctop`，失败用 `lj_mcode_abort()` 零回滚成本作废。
-3. **三路溢满裁决（`lj_mcode_limiterr()`）**：触碰红区时（`lj_mcode.c:456-468`），若单条 Trace 需求大于整块 `sizemcode` 或快照偏移 `SnapShot.mcofs` 越过 16 位上限 `0x10000`（x86-64 为 64 KiB，ARM64 为 256 KiB）抛 `LJ_TRERR_MCODEOV`；若 `szallmcarea + sizemcode > maxmcode` 抛 `LJ_TRERR_MCODEAL`，由 `trace_abort()`（`lj_trace.c:661-667`）清空全池（`lj_trace_flushall()`）并在首块失败时关闭 JIT [[14]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)；未超上限则开新块并抛 `LJ_TRERR_MCODELM`，`trace_abort()` 截获后不惩罚、不重录，直接置 `LJ_TRACE_ASM` 在新块重编。
+3. **三路溢满裁决（`lj_mcode_limiterr()`）**：触碰红区时（`lj_mcode.c:456-468`），若单条 Trace 需求大于整块 `sizemcode` 抛 `LJ_TRERR_MCODEOV`（快照偏移 `SnapShot.mcofs` 达 16 位上限 `0x10000`，即 x86-64 64 KiB / ARM64 256 KiB 时亦在 `src/lj_asm.c:1078` `asm_snap_prev()` 中抛同款 `LJ_TRERR_MCODEOV`）；若 `szallmcarea + sizemcode > maxmcode` 抛 `LJ_TRERR_MCODEAL`，由 `trace_abort()`（`lj_trace.c:661-667`）清空全池（`lj_trace_flushall()`）并在首块失败时关闭 JIT [[14]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)；未超上限则开新块并抛 `LJ_TRERR_MCODELM`，`trace_abort()` 截获后不惩罚、不重录，直接置 `LJ_TRACE_ASM` 在新块重编。
 
 ![MCode内存块双向剖面：元信息低位生长，机器码高位倒长](assets/11-linear-scan-regalloc-mcode/fig-07.svg)
 
@@ -309,7 +309,7 @@ static void *mcode_alloc_at(uintptr_t hint, size_t sz, int prot)
    ffi.cast("int32_t*", ptr + 5)[0] = i -- 期望写 ptr+5..ptr+8
    ```
    解释器下结果正确为 `99,60,0,0,0,60,0,0,0`；触发 JIT 后静默左偏 1 字节改写到 `ptr + 0` 与 `ptr + 4`，覆盖首字节 `99` 且无任何报错。
-2. **根因与位运算修复（`0fa2f1cbcf`）**：ARM64 单条非缩放 `STUR` 支持 `+1`/`+5` 非对齐偏移，但成对 `STP`/`LDP` 的 7 位立即数强制按访问宽度缩放（`sc = 2` 时步长 4 B，范围 `[-256, +252]`）。旧代码第 162 行仅检查 `ofsm >= (-64<<sc) && ofsm <= (63<<sc)`，`ofsm = +1` 满足范围检查后经 `(ofsm >> 2)` 静默截断成 0，把两笔非对齐 `STUR` 错合成 `stp w, w, [ptr, #0]`。次日 Mike Pall 在 `0fa2f1cbcf` 改为单行循环右移校验：
+2. **根因与位运算修复（`0fa2f1cbcf`）**：ARM64 单条非缩放 `STUR` 支持 `+1`/`+5` 非对齐偏移，但成对 `STP`/`LDP` 的 7 位立即数强制按访问宽度缩放（`sc = 2` 时步长 4 B，范围 `[-256, +252]`）。旧代码第 162 行仅检查 `ofsm >= (-64<<sc) && ofsm <= (63<<sc)`，`ofsm = +1` 满足范围检查后经 `(ofsm >> 2)` 静默截断成 0，把两笔非对齐 `STUR` 错合成 `stp w, w, [ptr, #0]`。同日（提交间隔约 9 小时）Mike Pall 在 `0fa2f1cbcf` 改为单行循环右移校验：
    ```c
    if (lj_ror((unsigned int)ofsm + (64u<<sc), sc) <= 127u)
    ```
@@ -319,7 +319,7 @@ static void *mcode_alloc_at(uintptr_t hint, size_t sz, int prot)
 
 2017 年 2 月 sysbench 作者 Alexey Kopytov（`@akopytov`）开出 `#285`，直至 2025 年 11 月 5 日 Mike Pall 以 `68354f4447` 关闭，这起历时近九年的跨平台故障集中暴露了 MCode 相对跳距围城效应 [[27]](https://github.com/LuaJIT/LuaJIT/issues/285) [[28]](https://github.com/LuaJIT/LuaJIT/commit/68354f444728ef99bb51bb4d86e8f1b40853a898)：
 
-1. **多平台实测症状**：Android ARM64 60 Hz 顶点变换热路径上（`@MikuAuahDark`，2020）`mcode_alloc()` 失败率达 95%，开 JIT 比关 JIT 更慢；macOS Intel + Go Cgo 嵌入下（`@folays`，2023）进入 `main()` 时 `lj_vm_exit_handler` 周边 2 GiB 仅余约 3% 空闲页；Apple Silicon 嵌入应用（`@slime73`、`@MarioSieg`，2021–2024）独立跑仅 0.15 s 的脚本退化至 16–20 s，`-jv` 刷屏 `failed to allocate mcode memory` 与 `TRACE flush`。
+1. **多平台实测症状**：Android ARM64 60 Hz 顶点变换热路径上（`@MikuAuahDark`，2020）`mcode_alloc()` 失败率达 95%，开 JIT 比关 JIT 更慢；macOS Intel + Go Cgo 嵌入下（`@folays`，2023）进入 `main()` 时 `lj_vm_exit_handler` 周边 2 GiB 仅余约 3% 空闲页；Apple Silicon 嵌入应用（`@slime73`、`@MarioSieg`，2021–2024）中，SDL2/GLFW 与 C++ 宿主下开启 JIT 反而不如解释器，`-jdump` 连续刷出数百次 `failed to allocate mcode memory` 与 `TRACE flush` 且零 Trace 编译成功，M3 Pro AArch64 宿主被迫整体关闭 JIT。
 2. **根因链路**：旧设计要求所有 MCode 块既互相直跳又用直接相对跳转触及静态符号 `lj_vm_exit_handler` 与 `lj_vm_exit_interp`，迫使 `mcode_alloc()` 死守该符号上下半窗（ARM64 仅 ±63.97 MiB）。宿主动态库与堆分配器占满周边地址后，内核 `mmap` 屡屡忽略 `hint`，16 次探测落空抛出 `LJ_TRERR_MCODEAL` → `lj_trace_flushall()` 清空全池，热循环陷入重录—冲刷死循环。
 3. **2025 年破局（`68354f4447`）**：一次改造 19 个文件（覆盖五套架构与 `lj_mcode.c`），把「MCode 块互达」与「跳向静态支持代码」彻底解耦——x86-64 改由组 0 前 16 B 指针表走 RIP 相对间接跳，ARM64 改由 `GL + LJ_K64_*` 走 `BLR_AUTH`/`BR_AUTH`，`mcode_alloc()` 遇旧窗枯竭或 macOS 初始化即切 `newrange`（macOS 异或 `0x00004c4a00000000`）另辟新窗，彻底终结八年冲刷风暴。
 

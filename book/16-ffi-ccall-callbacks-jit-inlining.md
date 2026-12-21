@@ -29,7 +29,7 @@
 
 ## 1. 符号加载与命名空间缓存：ffi.C、ffi.load 与 lj_clib.c
 
-执行 `ffi.C.memcpy` 或 `lib.EVP_DigestUpdate` 时，虚拟机首要解决的课题是把字符串名字解析为进程地址空间内的真实 C 符号，且避免在高频循环里反复陷入动态链接器。LuaJIT 将这套职责收敛在 435 行的 `src/lj_clib.c` 与 30 行的 `src/lj_clib.h` 中 [[5]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_clib.h) [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_clib.c)。
+执行 `ffi.C.memcpy` 或 `lib.EVP_DigestUpdate` 时，虚拟机首要解决的课题是把字符串名字解析为进程地址空间内的真实 C 符号，且避免在高频循环里反复陷入动态链接器。LuaJIT 将这套职责收敛在 434 行的 `src/lj_clib.c` 与 29 行的 `src/lj_clib.h` 中 [[5]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_clib.h) [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_clib.c)。
 
 ### 1.1 `CLibrary` 布局、`ffi.C` 默认命名空间与多平台加载器
 
@@ -139,7 +139,7 @@ typedef LJ_ALIGN(CCALL_ALIGN_CALLSTATE) struct CCallState {
 | 返回寄存器（`NRET_GPR / NRET_FPR`） | 2 GPR（`rax, rdx`）/ 2 FPR（`xmm0, xmm1`） | 1 GPR（`rax`）/ 1 FPR（`xmm0`） | 2 GPR（`x0, x1`）/ 4 FPR（`d0..d3`）+ `x8` |
 | `sizeof(CCallState)`（含对齐） | 448 B（对齐 16 B，头 16+fpr 128+gpr 48+stk 248+pad 8） | 368 B（对齐 16 B，头 16+fpr 64+gpr 32+stk 248+pad 8） | 400 B（对齐 8 B，头 24+fpr 64+gpr 64+stk 248） |
 | 每次调用固定 `memset` 清零 | 176 B（`gpr` 48 + `fpr` 128） | 96 B（`gpr` 32 + `fpr` 64） | 128 B（`gpr` 64 + `fpr` 64） |
-| 溢出栈上限与最大标量参 | 31 槽（248 B）；解释器最多 45 参 | 31 槽（248 B）；解释器最多 39 参 | 31 槽（248 B）；解释器最多 47 参 |
+| 溢出栈上限与最大标量参 | 31 槽（248 B）；解释器最多 45 参 | 31 槽（248 B）；解释器最多 35 参 | 31 槽（248 B）；解释器最多 47 参 |
 | `SPS_FREE / EXTRA` 与零栈参 `spadj` | `1 / 0`；`spadj = 8 B` | `1 / 4`；`spadj = 40 B`（含 32 B shadow） | `0 / 0`；`spadj = 0 B` |
 
 `ccall_set_args()` 开头调用 `memset` 清零 `cc->gpr` 与 `cc->fpr`（`src/lj_ccall.c:989-992`），避免 `ffi.cdef` 漏写参数时被调 C 函数读到栈垃圾引发不可复现崩溃；这份 96–176 B 的防御性清零也是解释器路径难以消除的固定成本。
@@ -217,7 +217,7 @@ $$
 以热循环调用 `ffi.C.crc32(acc, buf, len)` 为例，Trace 录制历经四步：
 
 1. **符号常量化（`recff_clib_index`，`src/lj_crecord.c:1632-1674`）**：检查 `cl->cache` 命中（未命中则抛 `LJ_TRERR_NOCACHE` 回退解释器执行一次 `dlsym` 填表，下轮重录即命中），对动态键发射 `IR_EQ` 守卫（字面量键直接被 FOLD 消除），将缓存中的 24 B `GCcdata` 发射为常量 `IR_KGC`。外部变量 `CT_EXTERN` 则直接折成指针常量并生成 `IR_XLOAD`/`IR_XSTORE`。
-2. **函数地址折叠与黑名单校验（`crec_call`，`src/lj_crecord.c:1266-1335`）**：校验 `CTypeID` 守卫（常量 `IR_KGC` 由 `fload_cdata_typeid_kgc` 零指令折掉）；将函数指针右移 2 位或上 `0x8000000000000000ULL` 查 `cts->miscmap` 黑名单，命中则抛 `LJ_TRERR_BLACKL`；随后发射 `IR_FLOAD(IRFL_CDATA_PTR)`，触发 `src/lj_opt_fold.c:2344` 的 `fload_cdata_int64_kgc` 规则，当场读取不可变函数指针并折叠为编译期常量 `IR_KINT64` [[13]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_opt_fold.c)。
+2. **函数地址折叠与黑名单校验（`crec_call`，`src/lj_crecord.c:1266-1335`）**：校验 `CTypeID` 守卫（常量 `IR_KGC` 由 `fload_cdata_typeid_kgc` 零指令折掉）；将函数指针右移 2 位并与 `U64x(800000000, 00000000)` 按位或后作为非正规双精度数键查 `cts->miscmap` 黑名单（源码该宏高位误多写 1 个零致 64 位左移归零，但 `ptr >> 2` 作为极小正非正规 `double` 仍不会与 `cts->miscmap` 中整数回调槽号及负 `-CTypeID` 键冲突），命中则抛 `LJ_TRERR_BLACKL`；随后发射 `IR_FLOAD(IRFL_CDATA_PTR)`，触发 `src/lj_opt_fold.c:2344` 的 `fload_cdata_int64_kgc` 规则，当场读取不可变函数指针并折叠为编译期常量 `IR_KINT64` [[13]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_opt_fold.c)。
 3. **参数拆箱与 `IR_CARG`/`IR_CALLXS`（`crec_call_args`，`src/lj_crecord.c:1123-1241`）**：经 `crec_ct_tv()` 直接把实参转为原生 SSA 标量，彻底跳过 `lua_State` 虚拟栈与 `CCallState`。Lua 字符串转 `const char *` 时刻意用 `IR_ADD(str, sizeof(GCstr))` 而非 `STRREF`（源码注释防与 `SNEW` 折叠丢失尾部 `\0`）；来自前序 `IR_CNEWI` 的 64 位整数或指针实参经 `fload_cdata_ptr_int64_cnew` 直接拿到裸寄存值；所有参数串成左倾二叉树 `IR_CARG`，收口为 `IR_CALLXS`（变参及 x86 非 `cdecl` 另把 `CTypeID` 绑在 `op2` 的 `IR_CARG` 中）。
 4. **后端机器码发射（`asm_callx` / `asm_gencall`）**：x86-64 下 `asm_callx_func()`（`src/lj_asm_x86.h:737-786`）用 `jmprel_ok` 校验常量目标地址在 ±2 GiB 范围内时，直发 5 字节 `call rel32`（`0xe8`）；若动态库经 ASLR 映射超出 ±2 GiB，则将地址提升到非易失寄存（`RSET_GPR & ~RSET_SCRATCH`）经 LICM 外提到循环头，循环体内只剩 2–3 字节 `call r12` [[11]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_x86.h)。ARM64（`src/lj_asm_arm64.h:541-560`）在 ±128 MiB（26 位字偏移）内直发 4 字节 `bl`，超距装入 `x8..x30` 发 `blr`/`blraaz` [[12]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_arm64.h)。`asm_gencall()` 通过 Register Hint 直接把上游计算结果排入 ABI 参数寄存（`rdi..r9`/`xmm0..7` 或 `x0..x7`/`d0..d7`），SysV 变参自动补发 `mov al, nfpr`，Windows x64 变参以 `movd`/`movq` 镜像。
 
@@ -237,7 +237,7 @@ $$
 
 1. **按值结构体、复数、向量或 > 8 B 标量**：`crec_call_args` 与 `crec_call` 仅放行 `CT_NUM`（≤ 8 B）、`CT_PTR`、`CT_ENUM` 与 `void`，其余一律抛 `LJ_TRERR_NYICALL`。增加 3 行薄 C 包装改为指针出参即可解锁 JIT。
 2. **参数个数触顶 `CCI_NARGS_MAX = 32`**：JIT 参数数组上限固定为 32（Apple ARM64 变参还多占 1 槽哨兵），超限报 `LJ_TRERR_NYICALL`。
-3. **`ffi.errno()` 读可录、写必 NYI 与易失覆写**：无参读 `ffi.errno()` 发射 `IRCALL_lj_vm_errno`（带 `CCI_NOFPRCLOBBER` 可录制），带参写 `ffi.errno(0)` 在 `recff_ffi_errno` 第 1691 行直接抛 `LJ_TRERR_NYICALL` 打断外层 Trace。且 `errno` 为线程全局易失值，任何日志、表扩容或 `lj_alloc` `mmap` 都可能改写，读 `ffi.errno()` 需紧贴 C 调用失败判定后的第一行 [[16]](https://luajit.org/ext_ffi_semantics.html)。
+3. **`ffi.errno()` 读可录、写必 NYI 与易失覆写**：无参读 `ffi.errno()` 发射 `IRCALL_lj_vm_errno`（带 `CCI_NOFPRCLOBBER` 可录制），带参写 `ffi.errno(0)` 在 `recff_ffi_errno` 第 1691–1692 行直接抛 `LJ_TRERR_NYICALL` 打断外层 Trace。且 `errno` 为线程全局易失值，任何日志、表扩容或 `lj_alloc` `mmap` 都可能改写，读 `ffi.errno()` 需紧贴 C 调用失败判定后的第一行 [[16]](https://luajit.org/ext_ffi_semantics.html)。
 4. **命中回调黑名单或 `bool` 非 Lua 调用帧**：黑名单抛 `LJ_TRERR_BLACKL`；`bool` 返回调用 `crec_snap_caller` 预造 `false` 快照，当 `J->framedepth <= 0` 时保守报 `LJ_TRERR_NYICALL`。
 
 ![FFI热路径决策：哪些C调用能进JIT、哪些必回退](assets/16-ffi-ccall-callbacks-jit-inlining/fig-06.svg)
@@ -258,7 +258,7 @@ OpenResty `lua-resty-core` 全面转向 FFI 的核心收益不仅是削去约 91
 
 ## 4. C Callback 静态蹦床机制、槽位泄漏与不可恢复重入红线
 
-反向由 C 回调 Lua 时，C 库只握有一枚标准 8 B 裸函数指针，不携带 `global_State *` 与 Lua 闭包。`src/lj_ccallback.c`（840 行）以静态可执行机器码蹦床页填补这一鸿沟，代价是刚性槽位上限、手动资源回收与严苛的重入约束 [[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_ccallback.h) [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_ccallback.c)。
+反向由 C 回调 Lua 时，C 库只握有一枚标准 8 B 裸函数指针，不携带 `global_State *` 与 Lua 闭包。`src/lj_ccallback.c`（839 行）以静态可执行机器码蹦床页填补这一鸿沟，代价是刚性槽位上限、手动资源回收与严苛的重入约束 [[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_ccallback.h) [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_ccallback.c)。
 
 ### 4.1 `CALLBACK_MCODE_SIZE` 静态页表与跨架构槽位算式
 

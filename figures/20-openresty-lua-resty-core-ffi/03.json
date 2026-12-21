@@ -36,7 +36,7 @@
     },
     {
       "name": "resty.core FFI 路径",
-      "subtitle": "198 处 ngx_http_lua_ffi_*",
+      "subtitle": "182 处 ngx_http_lua_ffi_*",
       "badge": "生产主力",
       "tone": "green",
       "cells": [

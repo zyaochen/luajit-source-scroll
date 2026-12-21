@@ -70,7 +70,7 @@ typedef enum {
 
 ### 1.2 `jit.v` 逐行解读 Trace 生命周期、Side Trace 与 NYI Abort
 
-`src/jit/v.lua` 仅 175 行，调用 `jit.v.on(outfile)`（或 `-jv=outfile`）只挂接 `"trace"` 事件的 `dump_trace(what, tr, func, pc, otr, oex)`，不介入高频的 `"record"` 与 `"texit"`，开销在整个 `jit.*` 诊断家族中最低 [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/jit/v.lua)。`src/lj_trace.c` 在 `flush`（299 行）、`start`（475 行）、`stop`（567 行）与 `abort`（627 行）四处派发该事件 [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)，线上常见五类标准日志行如下：
+`src/jit/v.lua` 仅 174 行，调用 `jit.v.on(outfile)`（或 `-jv=outfile`）只挂接 `"trace"` 事件的 `dump_trace(what, tr, func, pc, otr, oex)`，不介入高频的 `"record"` 与 `"texit"`，开销在整个 `jit.*` 诊断家族中最低 [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/jit/v.lua)。`src/lj_trace.c` 在 `flush`（299 行）、`start`（475 行）、`stop`（567 行）与 `abort`（627 行）四处派发该事件 [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)，线上常见五类标准日志行如下：
 
 ```text
 [TRACE   1 foo.lua:10 loop]
@@ -108,7 +108,7 @@ typedef enum {
 
 ![编译器事件驱动四层视图与回调开销剖面](assets/22-jit-v-dump-profile-systemtap-ebpf/fig-02.svg)
 
-但 `jit.dump` 带有严苛的生产成本边界 [[5]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/jit/dump.lua) [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)：开启 `b` 后每录一条字节码均穿过 `RECORD` 回调与字符串格式化，每次 `dump_trace` 末尾又同步调用 `out:flush()`，在单线程 Worker 上直接把磁盘写延迟耦合进事件循环；更危险的是 `x`/`X` 挂接 `"texit"`——每次正常循环退出或分支侧出都会触发 `lj_vmevent_send(G(L), TEXIT, ...)`，在 x86-64 上 `trace_exit_regs`（`lj_trace.c:837-856`）还把 16 个 GPR 与 16 个 FPR（共 32 个寄存器值）全部压入 `vmthread` 栈。据 `calc/22.py` 复算，单 Worker 5,000 req/s × 4 次侧出（20,000 次 `TEXIT`/s）下：`+x`（按 8.0 us/次、36 B 计）占 16.0% 单核 CPU 与 0.69 MiB/s 刷盘；`+X`（18.0 us/次、320 B）直接烧掉 36.0% 单核并产出 6.10 MiB/s 同步刷新。生产若需核验 IR，仅在摘流或单机灰度短时开启 `tisrm` 并即时 `jit.dump.off()`，规避 `x`/`X`。
+但 `jit.dump` 带有严苛的生产成本边界 [[5]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/jit/dump.lua) [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)：开启 `b` 后每录一条字节码均穿过 `RECORD` 回调与字符串格式化，每次 `dump_trace` 末尾又同步调用 `out:flush()`，在单线程 Worker 上直接把磁盘写延迟耦合进事件循环；更危险的是 `x`/`X` 挂接 `"texit"`——每次正常循环退出或分支侧出都会触发 `lj_vmevent_send(G(L), TEXIT, ...)`，在 x86-64 上 `trace_exit_regs`（`lj_trace.c:853-872`）还把 16 个 GPR 与 16 个 FPR（共 32 个寄存器值）全部压入 `vmthread` 栈。据 `calc/22.py` 复算，单 Worker 5,000 req/s × 4 次侧出（20,000 次 `TEXIT`/s）下：`+x`（按 8.0 us/次、36 B 计）占 16.0% 单核 CPU 与 0.69 MiB/s 刷盘；`+X`（18.0 us/次、320 B）直接烧掉 36.0% 单核并产出 6.10 MiB/s 同步刷新。生产若需核验 IR，仅在摘流或单机灰度短时开启 `tisrm` 并即时 `jit.dump.off()`，规避 `x`/`X`。
 
 ---
 
@@ -153,7 +153,7 @@ static void profile_trigger(ProfileState *ps)
 
 虚拟机处于解释器态或原生 JIT 态时，各有一条低延迟安全点着陆路径：
 
-1. **解释器通道**：`lj_dispatch_update(g, 1)`（`src/lj_dispatch.c:106-175`）见 `HOOK_PROFILE` 后置 `DISPMODE_PROF | DISPMODE_INS`，将动态分发跳表 `disp[0 .. GG_LEN_SDISP-1]` 全量改写为汇编桩 `lj_vm_profhook` [[9]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_dispatch.c)。下一条 `ins_next` 即跳入 `vm_x64.dasc:2429` 的 `->vm_profhook` → `lj_dispatch_profile`（`lj_dispatch.c:551-568`）→ `lj_profile_interpreter`（`lj_profile.c:143-163`）[[8]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_profile.c)。回调结束清位、恢复跳表后将 `PC` 回退 4 字节重新分发原指令。
+1. **解释器通道**：`lj_dispatch_update(g, 1)`（`src/lj_dispatch.c:106-219`，其中第 119 与 166–170 行处理 `DISPMODE_PROF`）见 `HOOK_PROFILE` 后置 `DISPMODE_PROF | DISPMODE_INS`，将动态分发跳表 `disp[0 .. GG_LEN_SDISP-1]` 全量改写为汇编桩 `lj_vm_profhook` [[9]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_dispatch.c)。下一条 `ins_next` 即跳入 `vm_x64.dasc:2429` 的 `->vm_profhook` → `lj_dispatch_profile`（`lj_dispatch.c:551-568`）→ `lj_profile_interpreter`（`lj_profile.c:143-163`）[[8]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_profile.c)。回调结束清位、恢复跳表后将 `PC` 回退 4 字节重新分发原指令。
 2. **原生 JIT 通道**：编译态代码不走解释器跳表。`luaJIT_profile_start`（`lj_profile.c:334-337`）解析到 `'f'` 或 `'l'` 模式时，设置 `L2J(L)->prof_mode = m` 并调用 `lj_trace_flushall(L)` 令热轨迹重编（`luaJIT_profile_stop` 时清零并再次 `flushall`）。重录期 `src/lj_record.c:752-790` 的 `rec_profile_need` 在跨函数原型（`pt != ppt`）、`'l'` 模式跨行号及返回点发射 `IRTG(IR_PROF, IRT_NIL)` + 快照 [[10]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_record.c)，落到 x86-64（约 13–14 B）与 ARM64（约 12–16 B）仅 2 至 3 条原生指令 [[11]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_x86.h) [[12]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_arm64.h)：
 
 ```c

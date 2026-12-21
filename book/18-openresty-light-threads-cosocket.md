@@ -281,7 +281,7 @@ $$
 
 ### 4.2 `ngx.timer.at(0, ...)` 伪请求卸荷与高频批冲刷模式
 
-在非可让出阶段（除 `exit_worker_by_lua*`）发起异步网络调用的标准桥梁是 `ngx.timer.at` / `ngx.timer.every`（`src/ngx_http_lua_timer.c`）[[12]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_timer.c)。`ngx_http_lua_timer_handler()`（`lines 580-680`）分配无真实 FD（`c->fd == -1`）的伪连接与伪请求，置 `ctx->context = NGX_HTTP_LUA_CONTEXT_TIMER`，再经 `run_thread()` 以完整轻线程语义运行 Cosocket、`ngx.sleep` 与 `ngx.thread.spawn`。
+在非可让出阶段（除 `exit_worker_by_lua*`）发起异步网络调用的标准桥梁是 `ngx.timer.at` / `ngx.timer.every`（`src/ngx_http_lua_timer.c`）[[12]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_timer.c)。`ngx_http_lua_timer_handler()`（`lines 514-680`；其中第 565、579 行分别分配无真实 FD `c->fd == -1` 的伪连接与伪请求）置 `ctx->context = NGX_HTTP_LUA_CONTEXT_TIMER`，再经 `run_thread()` 以完整轻线程语义运行 Cosocket、`ngx.sleep` 与 `ngx.thread.spawn`。
 
 每条定时器均受默认上限约束（`ngx_http_lua_module.c:1218-1225`）：`lua_max_pending_timers = 1024`（超限返 `too many pending timers`）与 `lua_max_running_timers = 256`（超限丢弃并报 `[alert]`）。在 `log_by_lua*` 中逐请求调 `ngx.timer.at(0, send_log)` 时，单 Worker 187.5 req/s 遇下游抖动仅 1.37 s 即打满 256 运行槽、5.46 s 打爆 1,024 排队槽（`calc/18.py`），波及健康检查与配置同步。
 
@@ -308,20 +308,20 @@ if (rc == NGX_AGAIN) {
 }
 ```
 
-`spawn` 抢先运行 `child_task` 遇 `NGX_AGAIN` 写入 `ctx->downstream = child_coctx` 让出；父协程恢复后再调 `read_body()` 并进 `tcp:connect()`，当 `child_task` 先完入 `ZOMBIE` 时 `run_thread()` 第 1424 行将 `ctx->cur_co_ctx` 置 `NULL`，父协程在错位恢复链中于第 1637 行取到 `coctx = NULL` 解引用崩溃。PR `#2451` 提出了在入口判 `ctx->waiting_more_body` 报错 `attempt to read request body in multiple threads` 的防护 [[21]](https://github.com/openresty/lua-nginx-module/pull/2451)。请求下游流（`read_body`、`req.socket`）属单所有者资源，应固定在入口轻线程读完一次后再以参数传给子线程。
+`spawn` 抢先运行 `child_task` 遇 `NGX_AGAIN` 写入 `ctx->downstream = child_coctx` 让出；父协程恢复后再调 `read_body()` 并进 `tcp:connect()`，当 `child_task` 先完入 `ZOMBIE` 时 `run_thread()`（`ngx_http_lua_util.c:1424`）将 `ctx->cur_co_ctx` 置 `NULL`，父协程在错位恢复链中进入 `ngx_http_lua_socket_resolve_retval_handler()`（`ngx_http_lua_socket_tcp.c:1637`）取到 `coctx = NULL`，并在第 1675 行调用 `ngx_http_lua_cleanup_pending_operation(coctx)` 解引用崩溃。PR `#2451` 提出了在入口判 `ctx->waiting_more_body` 报错 `attempt to read request body in multiple threads` 的防护 [[21]](https://github.com/openresty/lua-nginx-module/pull/2451)。请求下游流（`read_body`、`req.socket`）属单所有者资源，应固定在入口轻线程读完一次后再以参数传给子线程。
 
 ### 5.2 【公开事故】OpenResty `lua-nginx-module`（PR `#2356`）：TLS 1.3 `NewSessionTicket` 触发 `connection in dubious state` 击穿保活
 
-2024 年 9 月合并的 PR `#2356`（进入 `v0.10.28+`）修复了 TLS 1.3 上游连接池失效缺陷 [[25]](https://github.com/openresty/lua-nginx-module/pull/2356)。按 RFC 8446 第 4.6.1 节，TLS 1.3 服务端在 `Finished` 后异步发送 `NewSessionTicket` 控制报文 [[19]](https://datatracker.ietf.org/doc/html/rfc8446)；`sslhandshake()` 不消费延迟抵达的票据，首轮收发完后该控制帧使 `c->read->ready == 1`。旧版 `keepalive_close_handler()` 用裸 socket `recv(..., MSG_PEEK)` 探测，绕过 OpenSSL 状态机将加密控制帧误判为未读明文，当场强关连接并向 `setkeepalive()` 返 `nil, "connection in dubious state"`，导致 `getreusedtimes()` 恒为 0、每次请求重做完整握手。PR `#2356` 改为 `n = c->recv(c, buf, 1)`（`v0.10.31` `socket_tcp.c:6022`），借 `ngx_ssl_recv()` 隐式消化 SSL 控制帧后返 `NGX_AGAIN`，保活随之恢复。
+2024 年 9 月合并的 PR `#2356`（进入 `v0.10.28+`）修复了 TLS 1.3 上游连接池失效缺陷 [[25]](https://github.com/openresty/lua-nginx-module/pull/2356)。按 RFC 8446 第 4.6.1 节，TLS 1.3 服务端在 `Finished` 后异步发送 `NewSessionTicket` 控制报文 [[19]](https://datatracker.ietf.org/doc/html/rfc8446)；`sslhandshake()` 不消费延迟抵达的票据，首轮收发完后该控制帧使 `c->read->ready == 1`。早期版本在 `keepalive_close_handler()` 中用裸 socket `recv(..., MSG_PEEK)` 探测，绕过 OpenSSL 状态机将加密控制帧误判为未读明文，当场强关连接并向 `setkeepalive()` 返 `nil, "connection in dubious state"`，导致 `getreusedtimes()` 恒为 0、每次请求重做完整握手；`v0.10.27` 虽在 `MSG_PEEK` 后追加了 `c->ssl != NULL` 分支调用 `c->recv`，但仍存在 `c->recv` 返回 `NGX_ERROR`（`-1`）时误用陈旧 `ngx_socket_errno == NGX_EAGAIN` 的隐患。PR `#2356` 彻底移除 `MSG_PEEK`、直接调用 `n = c->recv(c, buf, 1)`（`v0.10.31` `socket_tcp.c:6022`）并补齐回归测试，借 `ngx_ssl_recv()` 隐式消化 SSL 控制帧后返 `NGX_AGAIN`，保活得以彻底收口。
 
 ### 5.3 【公开事故】OpenResty `lua-nginx-module`（PR `#2542` / `#2544`）：`backlog` 丢唤醒假超时与抢占空闲槽致连接飙至 536 条
 
-2026 年 10–11 月，贡献者 AxisNow 在 `backlog` 池压测中连续定位两起并发状态机缺陷，分别经 PR `#2542`（2026-11-02）[[28]](https://github.com/openresty/lua-nginx-module/pull/2542) 与 PR `#2544`（2026-11-05）[[29]](https://github.com/openresty/lua-nginx-module/pull/2544) 合并修复，对照 `v0.10.31` `socket_tcp.c:4383-4566` 因果清晰：
+2026 年 10–11 月，社区在 `backlog` 池压测中连续定位两起并发状态机缺陷，分别由 `perfgao`（PR `#2542`，2026-11-02 合并）[[28]](https://github.com/openresty/lua-nginx-module/pull/2542) 与 `AxisNow-Dev`（PR `#2544`，2026-11-05 合并）[[29]](https://github.com/openresty/lua-nginx-module/pull/2544) 推动修复，对照 `v0.10.31` `socket_tcp.c:4383-4566` 因果清晰：
 
 - **同周期多槽释放丢唤醒（PR `#2542`）**：`v0.10.31` `resume_conn_op()` 只投递 `wait_connect_op` 队头，直到 `conn_op_resume_handler()` 执行才摘除队头。同一事件循环周期内连续释放两槽时，第二次仍投递同一队头被 `ngx_post_event()` 忽略，空槽无人认领且仍占 `connections`。最小用例 `pool_size = 2, backlog = 2` 稳定复现 `w2: timeout`；9 Worker、`pool_size = 100, backlog = 500`、300 并发 × 7 查询每轮均现完整超时（1 s 约 1 s 失败，3 s 约 3.45 s 失败）。
 - **新 `connect()` 抢占空闲槽致溢出（PR `#2544`）**：`#2542` 后暴露出另一竞态——`setkeepalive()` 把空闲连接放回公共 `cache` 再异步投递唤醒事件；事件执行前新 `connect()` 先调 `get_keepalive_peer()` 抢走该连接，被唤醒者从 `cache` 扑空又因 `resuming = 1` 跳过 `backlog` 检查（第 620 行）直接新建连接，使总连接膨胀至 $`\text{pool\_size} + \text{backlog}`$。单 Worker `pool_size = 100, backlog = 500` 在 550 与 2,000 并发闭环压测下实测打开 310–536 条连接（上限的 3.10–5.36 倍，打 `#2542` 前亦可达 111 条）。
 
-PR `#2544` 终版（`b965a88`）以双计数与直接移交根治：`connections` 仅计已授槽位，`waiting` 单独计排队数；归还连接若有等待者，经 `release_slot()` 将连接直接绑定给等待者（`op->item` 与 `item->owner` 互指）并入 `posted_connect_op`，新 `connect()` 仅能读 `cache`，将连接数锁死在 `pool_size = 100`。
+PR `#2544` 合并提交 `9661d95b`（采纳 PR 分支 `b965a88` 的直接移交设计）以双计数与所有权移交根治：`connections` 仅计已授槽位，`waiting` 单独计排队数；归还连接若有等待者，经 `release_slot()` 将连接直接绑定给等待者（`op->item` 与 `item->owner` 互指）并入 `posted_connect_op`，新 `connect()` 仅能读 `cache`，将连接数锁死在 `pool_size = 100`。
 
 ### 5.4 【示意】8 节点 16 Worker API 网关并发扇出、连接池收敛与审计卸荷治理算例
 
@@ -418,7 +418,7 @@ PR `#2544` 终版（`b965a88`）以双计数与直接移交根治：`connections
 
 [27] OpenResty. lua-nginx-module PR #2525: bugfix: heap-use-after-free in tcp_finalize after receiveuntil iterator GC (2026) [https://github.com/openresty/lua-nginx-module/pull/2525](https://github.com/openresty/lua-nginx-module/pull/2525)
 
-[28] AxisNow. lua-nginx-module PR #2542: bugfix: queued connects were not resumed when several pool slots were freed in the same cycle (2026) [https://github.com/openresty/lua-nginx-module/pull/2542](https://github.com/openresty/lua-nginx-module/pull/2542)
+[28] perfgao. lua-nginx-module PR #2542: bugfix: queued connects were not resumed when several pool slots were freed in the same cycle (2026) [https://github.com/openresty/lua-nginx-module/pull/2542](https://github.com/openresty/lua-nginx-module/pull/2542)
 
 [29] AxisNow. lua-nginx-module PR #2544: bugfix: new connects took the idle connection handed to a queued connect, which then went past the pool size (2026) [https://github.com/openresty/lua-nginx-module/pull/2544](https://github.com/openresty/lua-nginx-module/pull/2544)
 

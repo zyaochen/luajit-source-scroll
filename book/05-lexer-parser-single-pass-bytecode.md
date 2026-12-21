@@ -8,7 +8,7 @@
 
 对照官方 LuaJIT 2.1（commit `b82d612fe6`）与 OpenResty `openresty/luajit2`（`v2.1-20261117`）源码，核心结论如下：
 
-- **无 AST 单趟直出，`ExpDesc` 消除冗余搬运**：`lj_lex.c` 仅保留 1 词素超前，关键字在启动时驻留并置 `s->reserved` 标记；`lj_parse.c` 借 17 类 `ExpDesc` 描述符推迟槽位定址（`VRELOCABLE` 原地改写 `A` 槽）并将跳转链嵌在未定址 `BC_JMP` 的 16 位 `D` 字段内，语句末尾立即复位 `freereg = nactvar` [[1]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_lex.h) [[2]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_lex.c) [[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_parse.c)。
+- **无 AST 单趟直出，`ExpDesc` 消除冗余搬运**：`lj_lex.c` 仅保留 1 词素超前，关键字在启动时驻留并置 `s->reserved` 标记；`lj_parse.c` 借 16 类 `ExpDesc` 描述符推迟槽位定址（`VRELOCABLE` 原地改写 `A` 槽）并将跳转链嵌在未定址 `BC_JMP` 的 16 位 `D` 字段内，语句末尾立即复位 `freereg = nactvar` [[1]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_lex.h) [[2]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_lex.c) [[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_parse.c)。
 - **硬上限源自 8 位槽号与静态映射数组**：`LJ_MAX_LOCVAR`（200）、`LJ_MAX_UPVAL`（60，可编译期调至 127）与 `LJ_MAX_SLOTS`（250）为临时表达式与 `LJ_FR2` 双槽帧预留 50 槽余量；`vhash[32]`（按 `sid & 31`）在 200 变量满载时均摊链长 6.25，比线性扫描减少 93.75% 比较；`fs_finish` 单次连续分配 `GCproto`（120 指令典型原型在 GC64 下占 1,008 B，较非 GC64 的 904 B 增 11.50%）[[9]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_def.h) [[10]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_obj.h) [[27]](https://github.com/LuaJIT/LuaJIT/issues/1150)。
 - **全字节对齐 32 位 `BCIns` 与 104 条操作码**：对比 Lua 5.1 的 `OP:6 + A:8 + C:9 + B:9` 跨字节位域，LuaJIT 采用 `B:8|C:8|A:8|OP:8`（ABC，36 条，34.62%）与 `D:16|A:8|OP:8`（AD，68 条，65.38%），总计 104 条（含 2026 年自 v3.0 回移的 7 条位运算指令），实现零移位解码并将常量分流静态编入操作码 [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_bc.h) [[16]](https://www.lua.org/source/5.1/lopcodes.h.html) [[29]](https://github.com/LuaJIT/LuaJIT/issues/1476)。
 - **模板表 `BC_TDUP` 与循环三态指令把优化前移**：含常量键或字符串键的表构造器生成原型级模板表并发射 `BC_TDUP`，16 个常量字段从 33 条指令（132 B）压至 1 条（4 B），指令数减少 96.97%；`FORL`/`ITERL`/`LOOP` 与 `FUNCF`/`FUNCV` 在枚举中锁死 `+1`（黑名单 `I*`）与 `+2`（JIT 入口 `J*`）偏移，供 Trace JIT 单字节接管 [[11]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)。
@@ -60,7 +60,7 @@ if (ls->c == LUA_SIGNATURE[0]) {  /* Bytecode dump. */
 
 ![单趟解析时序：词法扫描经ExpDesc直出GCproto](assets/05-lexer-parser-single-pass-bytecode/fig-02.svg)
 
-### 1.2 `ExpDesc` 表达式描述符：用 17 种延迟态消除冗余 `MOV`
+### 1.2 `ExpDesc` 表达式描述符：用 16 种延迟态消除冗余 `MOV`
 
 无 AST 解析器如何避免先算进临时槽再多发一条 `BC_MOV` 搬运？关键在于 C 栈上 24 字节的轻量结构体 `ExpDesc`（`src/lj_parse.c:34-69`）[[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_parse.c)：
 
@@ -85,7 +85,7 @@ typedef struct ExpDesc {
 } ExpDesc;
 ```
 
-17 种 `ExpKind` 构成从抽象字面量到物理槽位的延迟物化链（`src/lj_parse.c`）[[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_parse.c)：
+16 种 `ExpKind` 构成从抽象字面量到物理槽位的延迟物化链（`src/lj_parse.c`）[[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_parse.c)：
 
 1. **纯常量态（`VKNIL` .. `VKNUM`）与常量折叠**：字面量滞留在 `u.nval` 或 `u.sval`，零指令发射。遇二元算术或位运算时，`foldarith`（`src/lj_parse.c:804-822`）与 `foldbitop`（`src/lj_parse.c:825-842`）在编译期直接折叠覆盖 `e1->u.nval`；其中 `foldarith` 显式校验 `if (tvisnan(&o) || tvismzero(&o)) return 0;`，拒绝把 `NaN`（如 `0/0`）和 `-0.0` 折叠进常量池，避免 `-0.0` 在 `fs->kt` 与 `+0.0` 哈希碰撞。
 2. **延迟引用态（`VLOCAL` / `VUPVAL` / `VGLOBAL` / `VINDEXED`）**：解析 `t.foo` 或 `a[3]` 时，`expr_index`（`src/lj_parse.c:1793-1822`）把表槽存进 `info`，键分类压缩进 `aux`：`0..255` 表示动态键寄存器、`256..511` 表示无符号字节常量键（对应 `TGETB`/`TSETB`）、`-256..-1`（即 `~idx`）表示前 256 个字符串常量（对应 `TGETS`/`TSETS`）。读写两条语法路径共用同一描述符，等上层确认左侧赋值还是右侧取值后再发射 `TSET*` 或 `TGET*`。
@@ -134,7 +134,7 @@ LuaJIT 虚拟寄存器即协程帧内的 8 B `TValue` 槽位。`FuncState` 不�
 | `LJ_MAX_VSTACK` | 65,476 | `chunk has more than 65476 local variables` | `65536 - LJ_MAX_UPVAL`；`VarIndex` 为 `uint16_t`，高 60 编码留给外层 Upvalue |
 | `LJ_MAX_BCINS` | 67,108,864 | `... has more than ... bytecode instructions` | $`2^{26}`$ 条；但单条分支受 16 位 `D` 限跨度 `[-32768, +32767]`（报 `control structure too long`） |
 
-`LJ_MAX_SLOTS - LJ_MAX_LOCVAR = 50` 这 50 槽余量在 GC64（`LJ_FR2 = 1`）下消耗更快：每次函数调用多占 1 槽帧头，泛型 `for k, v in pairs(t)` 除了 3 个隐藏槽（`gen`/`state`/`ctl`）和 2 个可见槽外，`parse_for_iter:2935` 还额外预留 `3 + ls->fr2` 临时槽，合计占 9 槽（非 GC64 为 8 槽）[[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_parse.c)。生产中如 `mpeterv/luacheck#63` 披露的 `function at line ___ has more than 60 upvalues` 亦极常见——模块顶部把数十个标准库函数平铺写成 `local` 别名，单个路由或校验函数稍一引用就会踩穿 60 上限（Lua 5.2/5.3 为 255，LuaJIT 维持 60）[[30]](https://github.com/mpeterv/luacheck/issues/63)。
+`LJ_MAX_SLOTS - LJ_MAX_LOCVAR = 50` 这 50 槽余量在 GC64（`LJ_FR2 = 1`）下消耗更快：每次函数调用多占 1 槽帧头，泛型 `for k, v in pairs(t)` 除 3 个隐藏槽（`gen`/`state`/`ctl`）外，`parse_for_iter:2935` 在 `base = freereg + 3` 处额外预留 `3 + ls->fr2` 迭代器调用槽（与从 `base` 起排布的 2 个可见槽 `k`/`v` 复用同一槽区），合计占 7 槽（非 GC64 为 6 槽）[[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_parse.c)。生产中如 `mpeterv/luacheck#63` 披露的 `function at line ___ has more than 60 upvalues` 亦极常见——模块顶部把数十个标准库函数平铺写成 `local` 别名，单个路由或校验函数稍一引用就会踩穿 60 上限（Lua 5.2/5.3 为 255，LuaJIT 维持 60）[[30]](https://github.com/mpeterv/luacheck/issues/63)。
 
 ### 2.2 一表双用的 `fs->kt`、双阶段 Upvalue 与 `fs_fixup_ret`
 
@@ -257,10 +257,10 @@ MSB                                LSB
 
 1. **循环反转（Loop Inversion）**：数值 `for` 在入口只发 `BC_FORI` 做初检，把递增与回边判断 `BC_FORL` 放至循环尾，使每轮循环仅跑 1 条回边指令并给 Hotcount 提供唯一锚点；`while`/`repeat` 头部则发 `BC_LOOP` 桩供 JIT 计数。
 2. **`predict_next` 特化**：泛型 `for` 通过 `predict_next`（`src/lj_parse.c:2883-2910`）前瞻迭代器名，命中 `"pairs"` 或 `"next"` 且接收变量不超过 2 个时，发射 `BC_ISNEXT`（运行期校验确为内建 `next`，不符自动退化）配 `BC_ITERN`（内联直扫 `GCtab` 省去每轮调用帧），替代通用 `BC_JMP + BC_ITERC`。
-3. **三态原地改写**（`src/lj_trace.c`）[[11]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)：所有可触发根 Trace 的回边与函数头（`FORL`/`ITERL`/`LOOP`/`FUNCF`/`FUNCV`）均按三态连续排列：
-   - **原初态**：解析器产出，每执行一次递减 Hotcount，归零触发录制；
-   - **JIT 编译态（`+2`）**：`trace_stop`（`src/lj_trace.c:512-526`）原地给 `OP` 加 `2` 变为 `JFORL`/`JITERL`/`JLOOP`/`JFUNC*`，16 位 `D` 改存 `traceno`（原跳转指令备份在 `GCtrace.startins`）；若是 `FORL`，同时把配对循环头 `FORI` 改为 `JFORI`，使下次刚入循环即切原生机器码；
-   - **黑名单态（`+1`）**：连续 Abort 触及上限后，`lj_trace.c:391, 434` 原地改为 `IFORL`/`IITERL`/`ILOOP`/`IFUNC*` 并置 `PROTO_ILOOP`，彻底跳过 Hotcount 检查止血 Abort 风暴。
+3. **三态原地改写**（`src/lj_trace.c`）[[11]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_trace.c)：所有可触发根 Trace 的回边与函数头（`FORL`/`ITERL`/`LOOP`/`FUNCF`，另有枚举预留三态槽位但当前不录根 Trace 的变参入口 `FUNCV`）均按三态连续排列：
+   - **原初态**：解析器产出，每执行一次递减 Hotcount，归零触发录制（`FUNCV` 在跳表初始化时即映射至无计数的 `IFUNCV`）；
+   - **JIT 编译态（`+2`）**：`trace_stop`（`src/lj_trace.c:512-526`）原地给 `OP` 加 `2` 变为 `JFORL`/`JITERL`/`JLOOP`/`JFUNCF`，16 位 `D` 改存 `traceno`（原跳转指令备份在 `GCtrace.startins`）；若是 `FORL`，同时把配对循环头 `FORI` 改为 `JFORI`，使下次刚入循环即切原生机器码；
+   - **黑名单态（`+1`）**：连续 Abort 触及上限后，`lj_trace.c:391, 434` 原地改为 `IFORL`/`IITERL`/`ILOOP`/`IFUNCF` 并置 `PROTO_ILOOP`，彻底跳过 Hotcount 检查止血 Abort 风暴。
 
 若运行期调用 `string.dump()` 导出已热编译的函数，`bcwrite_bytecode`（`src/lj_bcwrite.c:300-316`）自动把所有 `I*` 和 `J*` 指令反补丁还原为原初态（`J*` 从 `traceref(J, rd)->startins` 取回原 4 字节），保证磁盘上的 `.ljbc` 始终纯净 [[7]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_bcwrite.c)。
 
@@ -292,16 +292,16 @@ end
 0003    KSHORT   3   1          ; 槽3 (FORL_IDX) = 1
 0004    MOV      4   0          ; 槽4 (FORL_STOP) = 槽0 (n)
 0005    KSHORT   5   1          ; 槽5 (FORL_STEP) = 1（默认步长）
-0006    FORI     3 => 0014      ; 初检入口，不满足直跳 0014（热后可改 JFORI）
+0006    FORI     3 => 0015      ; 初检入口，不满足直跳 0015 越过 FORL（热后可改 JFORI）
 0007 => KSHORT   7  10          ; 槽7 = 10（=> 标出分支落点）
 0008    ISGE     7   6          ; i > 10 规范化为 10 >= i 则跳过 then
-0009    JMP      7 => 0013      ; 槽6 为可见循环变量 i (FORL_EXT)
+0009    JMP      7 => 0014      ; 槽6 为可见循环变量 i (FORL_EXT)，条件不成立跳至 FORL
 0010    TGETS    7   1   1      ; 槽7 = cfg["scale"]（负向字符串常量 ~1）
 0011    MULVV    7   6   7      ; 槽7 = i * cfg.scale
 0012    ADDVV    7   2   7      ; 槽7 = acc + 槽7
 0013    ADDVN    2   7   0      ; 槽2 (acc) = 槽7 + pt->k[0]（10+5 已折为 15）
 0014 => FORL     3 => 0007      ; 回边锚点（热后改 JFORL traceno，失败拉黑改 IFORL）
-0015    RET1     2   2          ; 返回槽2起的 1 个结果（D = nret + 1）
+0015 => RET1     2   2          ; 返回槽2起的 1 个结果（D = nret + 1）
 ```
 
 15 条指令（60 B）浓缩了全部单趟优化：3 字段表压为 1 条 `TDUP`、`10 + 5` 编译期折叠并由 `ADDVN` 直接回写目标槽 2 消掉 `MOV`、`for` 反转把 `FORL` 锚在 0014 供 JIT 接管。
@@ -385,7 +385,7 @@ if ((flags & BCDUMP_F_FR2) != (uint32_t)ls->fr2 * BCDUMP_F_FR2) return 0;
 ### 5.3 【公开事故】Neovim 预编译运行时遭遇 `BC_TDUP` 模板表反序列化索引 `0` 注入自引用循环表故障
 
 - **来源与时间**：LuaJIT 上游与 Neovim 预编译运行时回归事故（2025 年 3 月，`LuaJIT#1348`、`LuaJIT@538a82133a`、`neovim/neovim#32855`）[[24]](https://github.com/LuaJIT/LuaJIT/issues/1348) [[25]](https://github.com/LuaJIT/LuaJIT/commit/538a82133ad6fddfd0ca64de167c4aca3bc1a2da) [[26]](https://github.com/neovim/neovim/pull/32855)。
-- **故障传导**：2025 年 3 月 8 日，openSUSE 维护者 Bernhard M. Wiedemann 报告对 `wrk.lua` 连续跑 100 次 `luajit -bd` 产出 7:93 两种不同 MD5（`#1348`），根因是解析与 `bcwrite` 之间触发 GC 清掉了模板表哈希段里值为 `nil` 的占位键。3 月 9 日 Mike Pall 改为在内存中始终以指向表自身的引用作 `nil` 哨兵，并在 `bcread_ktabk` 反序列化 `BCDUMP_KTAB_NIL` 时还原该哨兵——却漏判了数组段调用传入的 `t == NULL` [[8]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_bcread.c)。由于 Lua 数组 1-indexed，任何模板表 `{42}` 的索引 `0` 槽在 `.ljbc` 中都是 `BCDUMP_KTAB_NIL`，反序列化后索引 `0` 被悄悄塞入指向表自身的循环引用，最小复现 `loadstring(string.dump(function() return {42} end))()[0]` 直接返回 `table<...>`。全量预编译内置 Lua 的 Neovim 随即爆发 C/Lua 表转换器 `converter.c` 断言失败与测试大面积超时。
+- **故障传导**：2025 年 3 月 8 日，openSUSE 维护者 Bernhard M. Wiedemann 报告对 `wrk.lua` 连续跑 100 次 `luajit -bd` 产出 7:93 两种不同 MD5（`#1348`），根因是解析与 `bcwrite` 之间触发 GC 清掉了模板表哈希段里值为 `nil` 的占位键。3 月 9 日 Mike Pall 提交 `5eb9509468` 改为在内存中始终以指向表自身的引用作 `nil` 哨兵，并在 `bcread_ktabk` 反序列化 `BCDUMP_KTAB_NIL` 时还原该哨兵——却在 `bcread_ktab` 中把非空表指针 `t` 一并传给了数组段调用，且 `bcread_ktabk` 未区分数组段与哈希段直接写入表自身引用 [[8]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_bcread.c)。由于 Lua 数组 1-indexed，任何模板表 `{42}` 的索引 `0` 槽在 `.ljbc` 中都是 `BCDUMP_KTAB_NIL`，反序列化后索引 `0` 被悄悄塞入指向表自身的循环引用，最小复现 `loadstring(string.dump(function() return {42} end))()[0]` 直接返回 `table<...>`。全量预编译内置 Lua 的 Neovim 随即爆发 C/Lua 表转换器 `converter.c` 断言失败与测试大面积超时。
 - **修复与关联**：3 月 11 日 Mike Pall 提交 `538a82133a`，在 `src/lj_bcread.c:194` 补上 `else if (t && tp == BCDUMP_KTAB_NIL)` 守卫（仅哈希段非空 `t` 恢复自引用哨兵，数组段正确落为 `nil`）；Neovim 次日合入 `#32855` 恢复绿 CI。（同一哨兵在运行期 `table.clone` 侧的波及已于 `GCtab` 篇目独立剖析。）
 
 ### 5.4 【示意】大型声明式路由生成脚本连撞四道解析硬上限与模板表重构算例

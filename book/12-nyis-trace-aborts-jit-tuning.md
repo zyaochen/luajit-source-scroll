@@ -53,8 +53,8 @@ LuaJIT 2.1 共定义 104 条字节码（索引 0–103）。在 `lj_record_ins()
 | `lib_ffi.c` | 40 | 30 | 0 | 0 | 10 | `ffi.new`/`cast`/`copy`/`fill`/`string`/`istype` | `ffi.cdef`/`load`/`metatype`、`ffi.typeof` 传字符串 |
 | `lib_math.c` | 28 | 22 | 2 | 3 | 1 | `abs`/`floor`/`ceil`/`sqrt`/`sin`/`cos`/`min`/`max`/`random` | `math.randomseed`、`math.frexp` |
 | `lib_base.c` | 37 | 19 | 0 | 3 | 15 | `type`/`tonumber`/`tostring`/`assert`/`rawget`/`rawset`/`select`/`pcall` | `load`/`print`/`collectgarbage`/`setfenv`；`pcall` 真抛异常 |
-| `lib_string.c` | 15 | 9 | 1 | 0 | 5 | `byte`/`char`/`sub`/`len`/`lower`/`upper`/`rep`/`reverse`/`find`（plain） | `gsub`/`gmatch`/`match`、`find` 模式匹配、`format` 动态串 |
-| `lib_table.c` | 12 | 4 | 5 | 0 | 3 | `insert`（2 参尾插）、`remove`（尾删）、`concat`/`new`/`clear`/`move` | `table.insert(t, pos, v)` 3 参中间插、`table.maxn` |
+| `lib_string.c` | 15 | 9 | 1 | 0 | 5 | `byte`/`char`/`sub`/`len`/`lower`/`upper`/`rep`/`reverse`/`find`（plain） | `gsub`/`gmatch`/`match`、`find` 模式匹配、`format` 的 `%p` 与 `%s` 非字符串参 |
+| `lib_table.c` | 12 | 4 | 5 | 0 | 3 | `insert`（2 参尾插）、`remove`（`LJLIB_LUA` 全变体）、`concat`/`new`/`clear`/`move` | `table.insert(t, pos, v)` 3 参中间插、`table.maxn` |
 | `lib_io.c` | 20 | 4 | 0 | 0 | 16 | 4 个基础文件操作 | `io.open`/`read`/`lines` 等绝大部分 I/O |
 | `lib_debug.c` | 18 | 1 | 0 | 0 | 17 | `debug.getmetatable` | `getinfo`/`traceback`/`sethook`/`setupvalue` |
 | `lib_os.c` | 11 | 0 | 0 | 0 | 11 | 无 | 全部 `os.time`/`date`/`clock`/`getenv` |
@@ -65,8 +65,8 @@ LuaJIT 2.1 共定义 104 条字节码（索引 0–103）。在 `lj_record_ins()
 半支持变体（Partial NYI）更具隐蔽性——具备 `LJLIB_REC` 的高频函数在特定入参下仍会退入 `recff_nyiu()`：
 
 1. **`string.find(s, pat, init, plain)`**：仅当 `plain` 为真或不含 Lua 魔法字符与捕获组时内联录制；传入 `%d`/`^`/`()` 立刻回落。OpenResty 热路径应统一改用 FFI 驱动的 `ngx.re.find(..., 'jo')`。
-2. **`table.insert` 与 `table.remove`**：仅录制两参数尾插与尾删；三参数中间插即退回 `recff_nyiu()`。高频尾插写成 `n = n + 1; t[n] = v` 可顺带消除快函数分发。
-3. **`string.format(fmt, ...)`**：要求格式串编译期恒定且仅用 `%d`/`%u`/`%x`/`%f`/`%s`/`%c`/`%%` 等受支持子集；动态格式串或 `%q`/`%p`/`%a` 均回退。
+2. **`table.insert` 与 `table.remove`**：`table.insert` 仅录制两参数尾插，三参数中间插即退回 `recff_nyiu()`（高频尾插写成 `n = n + 1; t[n] = v` 可顺带消除快函数分发）；`table.remove` 实为 `LJLIB_LUA` 内置字节码，尾删与指定位置删均可直接录制。
+3. **`string.format(fmt, ...)`**：`recff_format()` 对格式串发 `IR_EQ` 按值特化（运行期频繁变化的动态格式串会触发 Guard 侧退而非 `recff_nyiu()`），并支持 `%d`/`%u`/`%x`/`%f`/`%a`/`%s`/`%q`/`%c`/`%%` 等绝大多数说明符；真正退回 `recff_nyiu()` 的是 `%p`（`STRFMT_PTR`）以及 `%s`/`%q` 传入非字符串参数（`!tref_isstr`，含 `__tostring` 与 `string.buffer`）。
 4. **`pcall()` 与 `xpcall()`**：2.1 仅录制无异常路径；一旦录制期真抛 Lua 异常即触发 `LJ_TRERR_RECERR`，热循环切忌用异常充当控制流。
 
 ### 1.3 `recff_nyi()` 与 `recff_stitch()` 的四路分流决策树
@@ -306,7 +306,7 @@ Snabb 作者在 `LuaJIT#232` 中指出双重盲区 [[26]](https://github.com/Lua
 
 | 分组 | 参数名 | 上游默认 | 作用与触发中止码 | 硬顶与生效约束 |
 |---|---|---|---|---|
-| 容量（6） | `maxtrace` | 1,000 | 全局缓存最大 Trace 槽数；耗尽 `flushall` | `trace_findfree()` 硬钳 `[2, 65535]` |
+| 容量（6） | `maxtrace` | 1,000 | 全局缓存最大 Trace 槽数；耗尽 `flushall` | `trace_findfree()` 将 `lim = maxtrace + 1` 硬钳 `[2, 65535]`（有效 Trace 号 1..65,534） |
 | 容量 | `maxrecord` | 4,000 | 单 Trace 最大录制 IR 数；越界 `TRACEOV` | 16 位 `IRRef1` 硬顶 32,766（无钳位） |
 | 容量 | `maxirconst` | 500 | 单 Trace 最大 IR 常量数；越界 `TRACEOV` | `REF_BIAS - 3 = 32,765`（> 32,768 下溢） |
 | 容量 | `maxside` | 100 | 单 Root Trace 最大 Side 数；超限转 `INTERP` | 受 `maxtrace` 与侧退链长制约 |

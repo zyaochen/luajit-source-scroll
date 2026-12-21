@@ -158,7 +158,7 @@ $$
 #define checkptrGC(x)	(LJ_GC64 ? checkptr47((x)) : LJ_64 ? checkptr31((x)) : 1)
 ```
 
-x86-64 非 GC64 守卫 `checkptr31`（2 GiB）而非 `checkptr32`（4 GiB），源于两重约束：一是 x86-64 指令中的 32 位立即数与 `[reg + disp32]` 位移按有符号扩展，bit 31 为 1 会被扩展为高地址；二是 2026 年 2 月 `LuaJIT#1430`（commit `eff4006837`）证实 `-DLUAJIT_DISABLE_JIT -DLUAJIT_DISABLE_GC64` 纯解释器同样依赖低 2 GiB 假设，故 `lj_alloc.c:103` 将 `LJ_ALLOC_MBITS = 31` 覆盖全部非 GC64 x64 构建。启动时 `lj_state.c:271` 校验 `checkptrGC(GG)`，运行期 `lj_gc.c:877`、`890` 在 `-DLUA_USE_ASSERT` 下逐次核验 [[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_gc.c)。
+x86-64 非 GC64 守卫 `checkptr31`（2 GiB）而非 `checkptr32`（4 GiB），源于两重约束：一是 x86-64 指令中的 32 位立即数与 `[reg + disp32]` 位移按有符号扩展，bit 31 为 1 会被扩展为高地址；二是 2026 年 2 月 `LuaJIT#1430`（commit `eff4006837`）证实 `-DLUAJIT_DISABLE_JIT -DLUAJIT_DISABLE_GC64` 纯解释器同样依赖低 2 GiB 假设，故 `lj_alloc.c:103-105` 将 `LJ_ALLOC_MBITS = 31` 覆盖全部非 GC64 x64 构建。启动时 `lj_state.c:271` 校验 `checkptrGC(GG)`，运行期 `lj_gc.c:877`、`890` 在 `-DLUA_USE_ASSERT` 下逐次核验 [[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_gc.c)。
 
 ![非GC64低2GiB与GC64低47位地址边界对照](assets/14-lj-alloc-mmap-memory-arena/fig-05.svg)
 
@@ -221,7 +221,7 @@ static void *mmap_probe(PRNGState *rs, size_t size)
 
 这套状态机有五项关键细节：
 1. **单向回退棘轮**：`mmap_map32` 先试 `MAP_32BIT`，撞 1 GiB 墙失败即永久置 `static int fallback = 1`，后续请求全部切入 `mmap_probe` 榨满 2 GiB。
-2. **连续性优先与 30 轮节拍**：命中后推进 `hint_addr = addr + size` 促成段合并；遇阻后前 5 轮按 16 MiB（`0x1000000`）线性跨越 80 MiB，第 6 轮置零取新 ASLR 基址，第 7..30 轮（24 轮）用安全播种的 `lj_prng_u64` 随机试探，越界即 `munmap` 丢弃。
+2. **连续性优先与 30 轮节拍**：命中后推进 `hint_addr = addr + size` 促成段合并；已有 `hint_addr` 遇阻后，前 5 次失败（`retry = 0..4`）按 16 MiB（`0x1000000`）线性跨越 80 MiB，第 6 次失败（`retry = 5`）置零 `hint_addr` 令第 7 轮（`retry = 6`）做一次无提示 ASLR 探测，若仍越界再于第 8..30 轮（23 轮）用安全播种的 `lj_prng_u64` 随机试探，越界即 `munmap` 丢弃。
 3. **首尾双端校验**：2018 年 commit `646148e747` 补齐 `((addr + size) >> LJ_ALLOC_MBITS) == 0`，杜绝段首合规而段尾越界 [[21]](https://github.com/LuaJIT/LuaJIT/commit/646148e747759f0af3b47f9bd287cedd7e174631)。
 4. **低区禁入与 `ENOMEM` 早停**：拒绝低于 `0x4000`（16 KiB）的零页附近地址，遇 `ENOMEM` 立刻退出；2026 年 10 月 commit `3f549af5e9`（`#1525`）在 DragonFlyBSD 上去除 `MAP_TRYFIXED`，防止并发建 VM 撞到同一 `hint_addr` 误报 `ENOMEM`。
 5. **跨平台变体**：Win64 非 GC64 调 `ntdll.dll` `NtAllocateVirtualMemory(NTAVM_ZEROBITS = 1)` 锁低 2 GiB，直映块加 `MEM_TOP_DOWN`；FreeBSD < 10 非 GC64 将 `RLIMIT_DATA` 压至 64 KiB 防数据段侵占低 2 GiB。
@@ -256,7 +256,7 @@ static void *mmap_probe(PRNGState *rs, size_t size)
 ![单Worker四块独立内存与GC计数盲区拓扑](assets/14-lj-alloc-mmap-memory-arena/fig-07.svg)
 
 1. **`lj_alloc` 匿名段（Lua 活跃堆 + 空闲池）**：GC 释放对象时 `g->gc.total` 立刻下降，但未 `munmap` 的字节只从活跃堆移入 `smallbin`/`treebin`/`dv`/`top`，RSS 零下降 [[23]](https://github.com/LuaJIT/LuaJIT/issues/539)。
-2. **JIT MCode 映射**：`lj_mcode.c` 直接 `mmap` `r-xp` 页，不计入 `g->gc.total`。上游默认 `maxmcode = 2048` KiB（2 MiB），OpenResty `openresty/luajit2`（`src/lj_jit.h:128`）调高 20 倍至 40960 KiB（40 MiB）[[12]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_jit.h)，32 Worker 满载可达 1.25 GiB。
+2. **JIT MCode 映射**：`lj_mcode.c` 直接 `mmap` `r-xp` 页，不计入 `g->gc.total`。上游默认 `maxmcode = 2048` KiB（2 MiB），OpenResty `openresty/luajit2`（`src/lj_jit.h:129`）调高 20 倍至 40960 KiB（40 MiB）[[12]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_jit.h)，32 Worker 满载可达 1.25 GiB。
 3. **C 运行时堆（glibc / `jemalloc`）**：FFI `C.malloc`、OpenSSL 证书与会话、PCRE2 正则（`ngx.re`）均落于此。16–24 B 小 `cdata` 配 `ffi.gc` 托管数 KiB C 结构时，`g->gc.total` 几乎不动，GC 迟迟不触发，C 堆持续上涨。
 4. **Nginx 内存池与 `shdict`**：每请求 `ngx_pool_t` 与缺页映射进页表的 `ngx.shared.DICT`（整机核算看 `Pss` 而非重复计入共享页的 `Rss`，见 [LJT-19](./19-openresty-shdict-lrucache-locks.md)）。
 
@@ -351,9 +351,13 @@ static void *quota_alloc(void *ud, void *ptr, size_t osize, size_t nsize)
   size_t old_sz = (ptr != NULL) ? osize : 0;
   if (nsize == 0) { if (ptr) { ctx->used -= old_sz; free(ptr); } return NULL; }
   if (nsize > old_sz && (nsize - old_sz) > (ctx->limit - ctx->used)) return NULL;
-  void *np = realloc(ptr, nsize);
-  if (!np) return NULL;
-  if (((uintptr_t)np >> 47) != 0) { if (!ptr) free(np); return NULL; }
+  void *np = malloc(nsize);
+  if (!np || ((uintptr_t)np >> 47) != 0) {
+    free(np);
+    if (ptr && nsize <= old_sz) { ctx->used -= (old_sz - nsize); return ptr; }
+    return NULL;
+  }
+  if (ptr) { memcpy(np, ptr, nsize < old_sz ? nsize : old_sz); free(ptr); }
   ctx->used = (ctx->used - old_sz) + nsize;
   return np;
 }

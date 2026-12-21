@@ -1,6 +1,6 @@
 # LJT-10｜Trace JIT 编译与机器码生成｜Allocation Sinking 分配下沉、Snapshot 快照与 Side Exit 恢复
 
-> 传统静态逃逸分析要求对象在所有可能分支上均不逃逸，但动态语言 Trace 内密布类型、边界与元表守卫（Guard），一旦把侧退快照视作逃逸汇，临时表与 FFI 结构体几乎无法标量替换。LuaJIT 2.1 以 265 行两趟标清反转了这一约束：在热 Trace 中先将临时对象及关联存储标记为 `RID_SINK` 并彻底移出热机器码，同时借 12 B 快照头与 4 B 稀疏槽项廉价记下「若从此 Guard 侧退，虚拟栈应呈现什么状态」；仅冷路径真正侧退时才由 `snap_unsink()` 现场物化，热侧退达 `hotexit = 10` 后则经 `lj_snap_replay()` 三遍重放与 `lj_asm_patchexit()` 热焊直跳彻底绕开物化。
+> 传统静态逃逸分析要求对象在所有可能分支上均不逃逸，但动态语言 Trace 内密布类型、边界与元表守卫（Guard），一旦把侧退快照视作逃逸汇，临时表与 FFI 结构体几乎无法标量替换。LuaJIT 2.1 以 264 行两趟标清反转了这一约束：在热 Trace 中先将临时对象及关联存储标记为 `RID_SINK` 并彻底移出热机器码，同时借 12 B 快照头与 4 B 稀疏槽项廉价记下「若从此 Guard 侧退，虚拟栈应呈现什么状态」；仅冷路径真正侧退时才由 `snap_unsink()` 现场物化，热侧退达 `hotexit = 10` 后则经 `lj_snap_replay()` 三遍重放与 `lj_asm_patchexit()` 热焊直跳彻底绕开物化。
 
 ## 导读 · 先给结论
 
@@ -180,7 +180,7 @@ $$
 
 为防止死局部槽绑架后端寄存器，`snap_usedef()`（`src/lj_snap.c:208-313`）以字节码到达定值分析驱动录制前清理 `lj_snap_purge()` 与事后压缩 `lj_snap_shrink()`：
 
-- **三态无分支算术**：`udf[257]`（GC64 下 `LJ_MAX_JSLOTS + LJ_STACK_EXTRA = 250 + 7`）初始化全 1；扫后续字节码时，读槽做 `udf[s] &= ~1`（首次读从 1 变 0 判活跃），写槽做 `udf[s] *= 3`（首次写从 1 变 3，后续再读变 2 仍非 0 判死槽；若已活跃为 0 则 `0 * 3` 恒 0）。
+- **三态无分支算术**：`udf[258]`（GC64 下 `LJ_FR2 = 1`，`LJ_STACK_EXTRA = 5 + 3 * LJ_FR2 = 8`，故 `SNAP_USEDEF_SLOTS = LJ_MAX_JSLOTS + LJ_STACK_EXTRA = 250 + 8`）初始化全 1；扫后续字节码时，读槽做 `udf[s] &= ~1`（首次读从 1 变 0 判活跃），写槽做 `udf[s] *= 3`（首次写从 1 变 3，后续再读变 2 仍非 0 判死槽；若已活跃为 0 则 `0 * 3` 恒 0）。
 - **上值保守保护**：开上值链表 `J->L->openupval` 中落于当前帧以上的槽直接置 0；若原型含子闭包（`PROTO_CHILD`），`snap_useuv()`（`src/lj_snap.c:316-338`）把所有子原型的局部捕获槽 `PROTO_UV_LOCAL` 一律置 0，宁可少裁剪绝不误删。
 
 ### 2.3 逆向寄存器分配下的快照一致性：`IR_RENAME` 与双重 BloomFilter
@@ -206,7 +206,7 @@ Guard 失配后，一条条件跳转把执行流引入轻量出口桩，经受�
 |---|---|---|
 | 出口桩位置 | 全局共享，按需生成于 MCode 区底部 | 每条 Trace 独立附于自身 `mctop` |
 | 单出口编码 | `push imm8`（2 B）+ `jmp rel8`（2 B），步距 4 B | 单条 `BL` 跳向尾段公共桩，步距 4 B |
-| 容量与上限 | 32 出口/组（最大短跳 122 B ≤ 127 B），最多 16 组 = 512 出口（0..511） | 匹配 Trace 实际 `nsnap`，受 `maxsnap` 限制 |
+| 容量与上限 | 32 出口/组（最大短跳 122 B ≤ 127 B），最多 16 组共 512 桩位（`nsnap >= 512` 报错，单 Trace 有效出口 0..510） | 匹配 Trace 实际 `nsnap`，受 `maxsnap` 限制 |
 | 机器码体积 | 133 B/组（直跳）或 134 B/组（RIP 间接跳）；16 组 + 16 B 指针表 = 2,160 B（2.11 KiB） | 20 出口 Trace 仅 92 B（直跳）或 96 B（经 `GL->k64` 间接跳） |
 | `traceno` 获取 | 读 `g->vmstate`（`EXITTRACE_VMSTATE = 1`） | 从 `[lr]` 处 `MOVZ W0, traceno` 指令 `ubfx #5, #16` 提取 |
 | `exitno` 解码 | 两次 `push imm8`（低字节 + 组高字节）拼 16 位 | 计算 `(saved_lr - lr) >> 2 - 2` |
@@ -255,7 +255,7 @@ x86-64 的 `asm_exitstub_gen()`（`src/lj_asm_x86.h:9-44` [[7]](https://github.c
 |---|---|---|---|---|
 | 编译单元与 IR | 线性 Trace（单路径 + Guard） | 方法级 Sea-of-Nodes 图 IR | 方法级 Sea-of-Nodes 图 IR | 方法级 High-Level 图 IR（CFG + 虚拟状态） |
 | 低频逃逸分支处理 | 热路径照常下沉，冷侧退 `snap_unsink` 现场物化 | 保守全局判定：任一分支逃逸即整体放弃 | 依赖整体不逃逸或去优化守卫 | 按路径跟踪 `VirtualObjectState`，仅在逃逸分支插物化 |
-| 核心实现体量 | `lj_opt_sink.c` 265 行 + `lj_snap.c` 1,040 行 | `escape.cpp`/`macro.cpp` 数千行连接图求解 | 独立 EscapeAnalysis Pass 与 VirtualObject 跟踪 | Virtualizer + CFG 汇合点状态交并，数千行基础设施 |
+| 核心实现体量 | `lj_opt_sink.c` 264 行 + `lj_snap.c` 1,039 行 | `escape.cpp`/`macro.cpp` 数千行连接图求解 | 独立 EscapeAnalysis Pass 与 VirtualObject 跟踪 | Virtualizer + CFG 汇合点状态交并，数千行基础设施 |
 | 编译期代价 | 两趟线性扫 + 轻量 `PHI` 收敛，`work = 64` 硬帽 | 连接图多轮迭代，依赖后台编译线程 | 额外图遍，仅顶层 Tier 启用 | 需在每个 CFG 汇合点对齐虚拟状态 |
 | 支持载体与边界 | `TNEW`/`TDUP`/`CNEW`/`CNEWI`；需常量键、定长 VLA、对称 `PHI` | 任意定长对象与小数组 | 固定 HiddenClass 对象，字典模式失效 | 任意对象，支持嵌套虚拟对象递归物化 |
 
@@ -326,7 +326,7 @@ Allocation Sinking 与 Snapshot 恢复横跨前端、中端、后端与运行时
 - [ ] **消除跨 `IR_LOOP` 的 `IR_TBAR` 与 `IRFL_TAB_META`**：循环外建表、循环内写 GC 引用无法走 `barrier_tnew_tdup` 消屏障；将建表移入循环内或改用复用池。
 - [ ] **禁热路径动态 VLA 并核验 `#1547` 基线**：确认含 `ffi.new("T[?]", n)` 的 `openresty/luajit2` 节点已合入 `5087291e7e`（`v2.1-20261117` 未含 [[17]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_opt_sink.c) [[18]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_snap.c)），或改定长 C 数组。
 - [ ] **核验旧基线含 `#1132`/`#1128`/`#1147`/`#1196`**：涉大 `table.new(N, 0)`、同键复写、`setmetatable(t, nil)` 或深递归栈边界的集群，核对 `9bdfd34dcc`、`1761fd2ef7`、`85b4fed0b0` 与 `86e7123bb1`。
-- [ ] **监控 `LJ_TRERR_SNAPOV` 与 x86-64 512 出口硬限**：`-jv` 报 `too many snapshots` 时先收敛分支再调 `-Omaxsnap`；x86-64 共享桩硬上限 512 出口（0..511）[[7]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_x86.h)。
+- [ ] **监控 `LJ_TRERR_SNAPOV` 与 x86-64 512 出口硬限**：`-jv` 报 `too many snapshots` 时先收敛分支再调 `-Omaxsnap`；x86-64 共享桩最多 16 组 512 个桩位，单条 Trace `nsnap >= 512` 即触发 `LJ_TRERR_SNAPOV`（有效出口 0..510）[[7]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_x86.h)。
 - [ ] **定位高频未热焊侧退**：排查反复在同 `trace:exitno` 退出却耗尽 4 次 `tryside` 的点位，移走侧退后的 NYI 调用以恢复 `lj_asm_patchexit()` 直跳。
 - [ ] **治理高侧退率 `snap_unsink()` 毛刺**：超 15%–20% 请求落入无法成迹的冷退时，物化会使延迟放大 3–4 倍，应前置隔离逃逸分支或改表复用。
 - [ ] **排查 `IR_RENAME` 引起的批量落栈**：`-jdump=im` 中若快照附近密集出现 `RENAME` 与栈溢出，缩减跨 Guard 活变量减轻 `asm_snap_checkrename()` 冲突。

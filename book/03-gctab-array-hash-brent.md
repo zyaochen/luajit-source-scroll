@@ -123,7 +123,7 @@ LJ_STATIC_ASSERT(offsetof(Node, val) == 0);
 - **哈希段上限**：`LJ_MAX_HBITS = 26`，最多 $`2^{26} = 67,108,864`$ 个 `Node`（`hmask = 67,108,863`），最大 1,610,612,736 B（1.500 GiB）。
 - **最小非空哈希段**：`hsize2hbits(s)` 对 `s = 1` 返回 `hbits = 1`（2 个 `Node`，48 B）而非 1 槽，因为 `hmask == 0` 已被保留作 `nilnode` 空表哨兵 [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_tab.h)。
 
-2026 年 5 月的 commit `8f421c81ec` 将 `lua_createtable` 与 `lj_tab_new_ah` 参数改为 `uint32_t`，杜绝传入负长度时的有符号溢出未定义行为，直接交由上限检查报错。
+2026 年 5 月的 commit `8f421c81ec` 将 `lj_tab_new_ah` 参数改为 `uint32_t`（保留 C API `lua_createtable` 的 `int` 签名并在调用处显式强转），杜绝传入负长度时的有符号溢出未定义行为，直接交由上限检查报错。
 
 在增量三色 GC 中，表是高频批量写入的容器。`src/lj_gc.h` 第 80–102 行为表采用后向写屏障（Backward Barrier）`lj_gc_barrierback`：一旦黑色表被写入，不逐个把白色子对象标灰，而是把表自身退回灰色挂入 `g->gc.grayagain`，同一 GC 周期内的后续写入见 `isblack(t)` 为假便直接跳过，待原子阶段再重扫一次 [[12]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_gc.h)。此外，因为向死键槽写入新值可能隐式复活旧键指针，表写入屏障需同时覆盖键与值，解释器与 `lj_tab_newkey` 统一执行极轻量的 `lj_gc_anybarriert(L, t)` [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_obj.h)。
 
@@ -487,12 +487,12 @@ end
 - **现象**：2022 年 7 月 28 日，Kong 团队 `fffonion` 报告生产环境高并发创建与释放 `lua-resty-lock` 对象时，内部引用表 `memo` 持续泄漏键位，最终撞破表上限报 `table overflow`。复现脚本通过 `table.nkeys(memo)` 实测录得每秒高达 10,000 键的泄漏：第 1 秒 `keys: 22301, used: 10001, unused: 0, leak: 12300`，2 秒后达 `keys: 46141, used: 10001, unused: 0, leak: 36140` [[28]](https://github.com/openresty/lua-resty-lock/issues/31)。
 - **根因链条**：
   1. `lua-resty-lock` 用全局表 `memo` 与 `memo[0]`（`FREE_LIST_REF`）维护下标自由链表：`ref_obj` 弹出空闲下标（空则取 `#memo + 1`）并写 `memo[ref] = key`；锁对象被 FFI `__gc` 终结器回收时调用 `unref_obj` 把下标插回 `memo[0]`。
-  2. 高 GC 压力下，`memo[ref] = key` 写入新键触发 `rehashtab` → `lj_mem_realloc`，内存越过 `gc.threshold` 唤醒增量 GC 并执行待终结锁对象的 `gc_cb`。
-  3. 终结器重入正在写入中的 `memo` 并改写 `memo[0]` 链头；回调返回后外层 `ref_obj` 用过期 `ref` 继续写入，直接打断自由链表，使成批下标沦为孤岛、`#memo + 1` 单调膨胀直至 `table overflow`。
+  2. 高 GC 压力下，`memo` 扩容经 `lj_mem_realloc` 推高 `g->gc.total` 越过 `gc.threshold`（注意 `lj_mem_realloc` 与 `lj_tab_newkey` 本身并不直接调用 `lj_gc_step`，而是在随后的 `lj_gc_check` 分配检查点或 JIT `asm_gccheck` 处唤醒增量 GC 并执行待终结锁对象的 `gc_lock`）。
+  3. Issue 原文推测调用路径中若被增量 GC 触发 `gc_lock` 重入 `unref_obj` 改写 `memo[0]` 链头，外层持有的旧 `ref` 续写即会打断自由链表，使成批下标沦为孤岛、`#memo + 1` 单调膨胀直至 `table overflow`。
 
 ![高 GC 压力下 memo 扩容触发终结器重入打断链表](assets/03-gctab-array-hash-brent/fig-09.svg)
 
-- **处置与启示**：Issue 对比了两条思路——改用 `newproxy` 替代 `memo`（lock/unlock 吞吐下降约 20%）或减少 `shdict` 引用注册频次以压低重入概率 [[28]](https://github.com/openresty/lua-resty-lock/issues/31)。底层教训清晰：LuaJIT 里任何可能触发 `GCtab` 扩容的写操作都是潜在 GC 触发点，凡会被 `__gc` 终结器触碰的全局表，其外部读写需要按可重入的原子顺序编排。
+- **处置与启示**：Issue 对比了两条思路——改用 `newproxy` 替代 `memo`（lock/unlock 吞吐下降约 20%）或减少 `shdict` 引用注册频次以压低重入概率 [[28]](https://github.com/openresty/lua-resty-lock/issues/31)。底层教训清晰：LuaJIT 里 `GCtab` 扩容虽仅推高 `g->gc.total`、由后续分配检查点（如建表、拼串或 `ffi.new`）真正触发 `lj_gc_step`，但只要业务路径中存在任何 GC 检查点，凡会被 `__gc` 终结器触碰的全局表，其外部读写都需要按可重入的原子顺序编排。
 
 ### 5.4 【示意】网关突发批量请求撑大复用池引发的 `clearhpart` 带宽放大
 
@@ -529,7 +529,7 @@ end
 
 ## 延伸阅读
 
-- **本卷前后衔接**：回顾 64 位 `TValue` NaN 装箱与 `GCHeader` 请读 [LJT-01｜TValue NaN 装箱、GCobj 公共头与 GC64](./01-tvalue-nan-tagging-gc64.md)；回顾 `GCstr->sid` 与 SipHash 抗碰撞请读 [LJT-02｜GCstr 字符串驻留、哈希抗碰撞与 string.buffer](./02-gcstr-interning-hash-buffer.md)；继续跟踪 `nomm` 负向缓存与元表查表机制请读 [LJT-04｜Proto、闭包 Upvalue 逃逸、Metatable 缓存与协程栈帧](./04-closures-upvalues-metatables-coroutines.md)。
+- **本卷前后衔接**：回顾 64 位 `TValue` NaN 装箱与 `GCHeader` 请读 [LJT-01｜TValue NaN 装箱、GCobj 公共头与 GC64](./01-tvalue-nan-tagging-gc64.md)；回顾 `GCstr->sid` 与双层 ARX 抗碰撞请读 [LJT-02｜GCstr 字符串驻留、哈希抗碰撞与 string.buffer](./02-gcstr-interning-hash-buffer.md)；继续跟踪 `nomm` 负向缓存与元表查表机制请读 [LJT-04｜Proto、闭包 Upvalue 逃逸、Metatable 缓存与协程栈帧](./04-closures-upvalues-metatables-coroutines.md)。
 - **JIT、GC 与 OpenResty 深化**：深入 `IR_TNEW` 分配下沉请见 [LJT-10｜Allocation Sinking 分配下沉、Snapshot 快照与 Side Exit 恢复](./10-allocation-sinking-snapshot-exit.md)；深入 `lj_gc_barrierback` 后向写屏障与弱表清理请见 [LJT-13｜增量三色标记清除 GC、前/后向写屏障与 GC 抖动](./13-incremental-tricolor-gc-barriers.md)；深入 `openresty/luajit2` 全量补丁与云原生网关热路径请见 [LJT-21｜openresty/luajit2 增强分支与云原生网关热路径实践](./21-openresty-luajit2-extensions-kong-apisix.md)。
 - **跨语言容器对照**：对比 Nginx 共享内存 slab 请见 [Nginx 运维与开发实战](https://zyaochen.github.io/nginx-devops/)；对比 Go 哈希表请见 [Go 源码长卷](https://zyaochen.github.io/go-source-scroll/)；对比 CPython 紧凑字典请见 [Python 源码长卷](https://zyaochen.github.io/python-source-scroll/)。
 

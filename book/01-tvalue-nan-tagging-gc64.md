@@ -316,7 +316,7 @@ static LJ_AINLINE void setintV(TValue *o, int32_t i) {
 #define tvisnan(o)      ((o)->n != (o)->n)                   /* 裸按 double 比较，不查 itype */
 ```
 
-在 x86-64（`LJ_DUALNUM=0`）上，`tvisint` 恒假，所有数值都是 `double`，对数值槽裸调 `tvisnan(o)` 恰好不会出错；但到了 ARM64（`LJ_DUALNUM=1`），整型 1 的 64 位位模式是 `0xfff9000000000001`——按 IEEE 754 `double` 解释它恰是一个静默 NaN，`tvisnan(o)` 恒返回真（`calc/01.py` 已用 `struct.unpack` 验证）。凡测试未知 `TValue` 是否为 NaN 或 `-0.0`，都需写成 `tvisnum(o) && tvisnan(o)`。
+在 x86-64（`LJ_DUALNUM=0`）上，`tvisint` 恒假，所有数值都是 `double`，对数值槽裸调 `tvisnan(o)` 恰好不会出错；但到了 ARM64（`LJ_DUALNUM=1`），整型 1 的 64 位位模式是 `0xfff9000000000001`——按 IEEE 754 `double` 解释它恰是一个静默 NaN，`tvisnan(o)` 恒返回真（`calc/01.py` 已用 `struct.unpack` 验证）。凡测试未知 `TValue` 是否为 NaN，都需写成 `tvisnum(o) && tvisnan(o)`；而 `tvismzero(o)`（`src/lj_obj.h:822`）直接比对完整位模式 `0x8000000000000000`，不会误判整型。
 
 ![DUALNUM数值判定：缺tvisnum将误伤整数](assets/01-tvalue-nan-tagging-gc64/fig-05.svg)
 
@@ -335,13 +335,13 @@ static LJ_AINLINE void setintV(TValue *o, int32_t i) {
 由于系统 `malloc`/`mmap` 在 64 位 Linux 上默认返回靠近 128 TiB 顶部的高址页，非 GC64 x86-64 衍生出两条硬约束：
 
 1. **禁止自定义分配器**：`src/lib_aux.c:391-398` 直接拦截 `lua_newstate(f, ud)` 并返回 `NULL`，强制改走 `luaL_newstate()` 内置分配器 `lj_alloc.c` [[11]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lib_aux.c)。
-2. **`MAP_32BIT` 仅 1 GiB，靠 `mmap_probe` 凑满 2 GiB**：Linux `MAP_32BIT` 默认仅覆盖约 1 GiB；2016 年 `lj_alloc.c:233-310` 加入 `mmap_probe` 兜底，最多重试 30 次（前 5 次 16 MiB 线性步进，第 6 次清空 `hint`，随后 24 次 `lj_prng_u64` 随机探测）[[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_alloc.c)。
+2. **`MAP_32BIT` 仅 1 GiB，靠 `mmap_probe` 凑满 2 GiB**：Linux `MAP_32BIT` 默认仅覆盖约 1 GiB；2016 年 `lj_alloc.c:233-310` 加入 `mmap_probe` 兜底，最多重试 30 次（已有 `hint` 时前 5 次失败按 16 MiB 线性步进，第 6 次失败清空 `hint` 做一次无提示 ASLR 探测，其余轮次改用 `lj_prng_u64` 随机探测）[[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_alloc.c)。
 
 然而低 31 位空间由全进程共享，Nginx `shdict`、`sbrk` 堆与 C 模块碎片化挤占后，即便物理内存充裕也会提前触发 `not enough memory` [[19]](https://blog.openresty.com/en/luajit-gc64-mode/)。
 
 ### 4.2 GC64 架构改造全链路：47 位指针、`LJ_FR2` 双槽帧与 5% 性能税
 
-`LJ_GC64` 将 `LJ_ALLOC_MBITS` 从 31 提至 47，托管堆寻址上限从 2 GiB 跃升至 $`2^{47}\text{ B} = 128\text{ TiB}`$（放大 65,536 倍）[[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_def.h) [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_alloc.c)。2019 年 1 月 OpenResty 1.15.8.1 率先在 x86-64 上默认开启 GC64，同年 12 月上游提交 `bd00094c` 正式切为默认（macOS 上在 `lj_arch.h:218-219` 明确以 `#error` 禁止关闭）[[2]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_arch.h) [[16]](https://luajit.org/install.html) [[21]](https://github.com/LuaJIT/LuaJIT/commit/bd00094c3b50e193fb32aad79b7ea8ea6b78ed25)。伴随扩容的三项深层改造如下：
+`LJ_GC64` 将 `LJ_ALLOC_MBITS` 从 31 提至 47，托管堆寻址上限从 2 GiB 跃升至 $`2^{47}\text{ B} = 128\text{ TiB}`$（放大 65,536 倍）[[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_def.h) [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_alloc.c)。2019 年 5 月发布的 OpenResty 1.15.8.1（同年 1 月官方博客预告）率先在 x86-64 上默认开启 GC64，同年 12 月上游提交 `bd00094c` 正式切为默认（macOS 上在 `lj_arch.h:218-219` 明确以 `#error` 禁止关闭）[[2]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_arch.h) [[16]](https://luajit.org/install.html) [[21]](https://github.com/LuaJIT/LuaJIT/commit/bd00094c3b50e193fb32aad79b7ea8ea6b78ed25)。伴随扩容的三项深层改造如下：
 
 - **双槽栈帧 `LJ_FR2=1` 与字节码不兼容**：非 GC64 下函数调用帧头仅占 1 槽（8 B，低 32 位 `func` + 高 32 位 `PC/ftsz`）；GC64 下 `func` 与 `PC` 皆为 64 位，迫使 `LJ_FR2=1` 将帧头扩为 2 槽（16 B，`base-2` 存带标签函数、`base-1` 存 64 位 `PC/delta/ft`），延续帧由 2 槽扩至 4 槽（32 B），`LJ_STACK_EXTRA` 从 5 槽（40 B）增至 8 槽（64 B）[[10]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_frame.h)。因字节码槽位编码依赖帧头宽度，`LJ_GC64` 与 32 位/非 GC64 的预编译字节码互不兼容 [[17]](https://luajit.org/extensions.html)。
 - **指针解包的架构指令差异与约 5% 性能税**：非 GC64 读取 32 位指针在 x86-64 上硬件自动零扩展，零额外指令；GC64 每次解引用前都需剥离高 17 位标签。因 x86-64 `and` 不支持 64 位立即数，`vm_x64.dasc:259` 的 `cleartp` 需两条串行移位（`shl reg, 17; shr reg, 17`）[[12]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/vm_x64.dasc)，而 ARM64 `vm_arm64.dasc:1079` 可用单条 `and reg, reg, #LJ_GCVMASK` 完成 [[13]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/vm_arm64.dasc)。Mike Pall 在 `LuaJIT#924` 中给出的一手评估为：GC64 标签值相比非 GC64 整体约有 5% 性能代价 [[18]](https://github.com/LuaJIT/LuaJIT/issues/924)。
@@ -411,7 +411,7 @@ void *lj_lightud_intern(lua_State *L, void *p) {
 
 - **事发背景与现象**：2019 年前，采用默认非 GC64 x86-64 构建的 OpenResty 网关与 Cloudflare 边缘服务频繁在宿主机仍有数十 GiB 空闲内存时，遭遇 Worker 进程报 `PANIC: unprotected error in call to Lua API (not enough memory)`（退出码 134）。章亦春在 2019 年 1 月 OpenResty 官方博客中用 `grow.lua` 复现：非 GC64 下托管堆涨至约 2,057,316 KB 即崩溃，且在 FreeBSD 或启用 `ngx_http_slice_module` 时因共享内存抢占低址，崩溃阈值远低于 2 GiB [[19]](https://blog.openresty.com/en/luajit-gc64-mode/)。更早的 2014 年，Cloudflare 在 `cloudflare/luajit-mm` 中记录 Linux/x86-64 下 LuaJIT 受 `MAP_32BIT` 制约实际可用内存不足 1 GiB [[20]](https://github.com/cloudflare/luajit-mm)；2019 年 10 月 macOS 10.15 Catalina 调整虚拟内存布局后，Homebrew 非 GC64 LuaJIT 2.0.5 甚至启动即报 `cannot create state: not enough memory`（`LuaJIT#521`）[[22]](https://github.com/LuaJIT/LuaJIT/issues/521)。
 - **根因链条**：非 GC64 x86-64 的 31 位指针校验（`checkptr31`）与 `MAP_32BIT` 1 GiB 窗口叠加，且低 2 GiB 限制按进程共享——同一 Worker 内若同时运行 `ngx_http_lua_module` 与 `ngx_stream_lua_module`，以及 Nginx `shdict` 与 C `sbrk` 堆，均争夺同一段 2 GiB 低地址空间 [[19]](https://blog.openresty.com/en/luajit-gc64-mode/)。
-- **处置与演进**：Cloudflare 曾用 `cloudflare/luajit-mm` 预占 `sbrk(0)` 至 2 GiB 自建伙伴分配器应急 [[20]](https://github.com/cloudflare/luajit-mm)；2016 年上游合入 `mmap_probe` 补满 2 GiB；2019 年 1 月 OpenResty 1.15.8.1 与 2019 年 12 月上游提交 `bd00094c` 相继将 x86-64 默认切换至 `LJ_GC64=1`，托管堆上限跃升至 128 TiB [[21]](https://github.com/LuaJIT/LuaJIT/commit/bd00094c3b50e193fb32aad79b7ea8ea6b78ed25)。
+- **处置与演进**：Cloudflare 曾用 `cloudflare/luajit-mm` 预占 `sbrk(0)` 至 2 GiB 自建伙伴分配器应急 [[20]](https://github.com/cloudflare/luajit-mm)；2016 年上游合入 `mmap_probe` 补满 2 GiB；2019 年 5 月发布的 OpenResty 1.15.8.1 与 2019 年 12 月上游提交 `bd00094c` 相继将 x86-64 默认切换至 `LJ_GC64=1`，托管堆上限跃升至 128 TiB [[21]](https://github.com/LuaJIT/LuaJIT/commit/bd00094c3b50e193fb32aad79b7ea8ea6b78ed25)。
 - **反例与警示**：撤除 2 GiB 硬天花板后，存在内存泄漏的脚本不再以单请求 Lua OOM 暴露，而是持续推高 RSS 直至触发宿主机 Linux OOM Killer，因此启用 GC64 后需同步配置 `collectgarbage("count")` 监控告警与容器 `memory.max` 限额。
 
 ### 5.2 【公开事故】Kubernetes `ingress-nginx` 与 OpenResty 在 ARM64 48 位 VA 下的 `bad light userdata pointer` 崩溃（2017–2020）
@@ -425,7 +425,7 @@ void *lj_lightud_intern(lua_State *L, void *p) {
 
 - **事发背景与现象**：2026 年 2 月 11 日，LuaJIT 上游合入提交 `54cce2e1` 以阻止录制步长为 `-0.0` 或含 NaN 控制变量的数值 `for` 循环。5 天后的 2 月 16 日，用户在 Apple Silicon（macOS ARM64）运行最基础的 `for i=1,1e6 do s=s+i end` 时发现严重性能退化，`luajit -jv` 刷屏输出 `[TRACE --- (command line):1 -- guard would always fail]`，全部整数 `for` 循环 Trace 录制中止，JIT 在 ARM64 与 ARM32 等 `LJ_DUALNUM` 平台上整体瘫痪（`LuaJIT#1438`）[[28]](https://github.com/LuaJIT/LuaJIT/issues/1438)。
 - **根因链条**：提交 `54cce2e1` 在 `src/lj_record.c` 的 `rec_for()` 顶部直接调用 `tvisnan(&tv[FORL_IDX])` 等检查。x86-64（`LJ_DUALNUM=0`）下循环控制变量全是 `double`（1.0、1000000.0），测试全绿；而 ARM64（`LJ_DUALNUM=1`）下控制变量以 32 位整型存入 `TValue`（如整型 1 编码为 `0xfff9000000000001`），`tvisnan` 未先校验 `tvisnum` 直接按 `double` 自比较，硬件把整型标签位模式判定为 NaN，致使每一轮循环都在入口被 `LJ_TRERR_GFAIL` 踢回解释器 [[1]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_obj.h) [[28]](https://github.com/LuaJIT/LuaJIT/issues/1438)。
-- **处置与验证**：报告提交不足 7 小时，Mike Pall 合入修复提交 `1c3b5a4d`，在 `src/lj_record.c:531-534` 为全部 `tvisnan`/`tvismzero` 补齐前置 `tvisnum(...) &&` 守卫（已包含在本书基线 `b82d612fe6` 中）。该回归表明，任何接触底层 `TValue` 浮点视图的补丁与 CI 流水线都应同时覆盖 `LJ_DUALNUM=0` 与 `LJ_DUALNUM=1` 双架构。
+- **处置与验证**：报告提交不足 7 小时，Mike Pall 合入修复提交 `1c3b5a4d`，为三处 `tvisnan(...)` 补齐前置 `tvisnum(...) &&` 守卫（`tvismzero` 直接比对精确 `u64` 位模式，不会误判整型）；演进至本书基线 `b82d612fe6`（`src/lj_record.c:531-535`）时，步长检查已进一步合并为 `tvisnum` 下的 `tvisnan || tviszero` 与整型零步长守卫。该回归表明，任何接触底层 `TValue` 浮点视图的补丁与 CI 流水线都应同时覆盖 `LJ_DUALNUM=0` 与 `LJ_DUALNUM=1` 双架构。
 
 ### 5.4 【示意】FFI 非规范 NaN 注入与 255 段 Lightuserdata 耗尽的复合排障算例
 

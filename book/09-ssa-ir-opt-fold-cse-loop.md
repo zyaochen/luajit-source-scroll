@@ -212,7 +212,7 @@ TRef LJ_FASTCALL lj_opt_cse(jit_State *J)
 
 ## 3. 内存别名分析、Load/Store 转发、DSE 与 `NARROW` 整型降窄
 
-Lua 热路径的真正耗时大户位于高频查表（`HLOAD`/`ALOAD`）、表写入（`HSTORE`/`ASTORE`）、上值读写（`ULOAD`/`USTORE`）、结构体字段访问（`FLOAD`/`XLOAD`），以及把统一 `double` 数值转成数组下标和位运算整数。LuaJIT 用仅千余行的 `src/lj_opt_mem.c` 与 615 行的 `src/lj_opt_narrow.c`，将内存消歧与数值降窄直接嵌入 `FOLD` 管道。
+Lua 热路径的真正耗时大户位于高频查表（`HLOAD`/`ALOAD`）、表写入（`HSTORE`/`ASTORE`）、上值读写（`ULOAD`/`USTORE`）、结构体字段访问（`FLOAD`/`XLOAD`），以及把统一 `double` 数值转成数组下标和位运算整数。LuaJIT 用仅千余行的 `src/lj_opt_mem.c` 与 614 行的 `src/lj_opt_narrow.c`，将内存消歧与数值降窄直接嵌入 `FOLD` 管道。
 
 ### 3.1 高层语义别名分析（`AA`）：零指针图的三值消歧引擎
 
@@ -272,7 +272,7 @@ Lua 5.1 仅有单一数值类型 `double`。`src/lj_opt_narrow.c:22-90` 阐述�
 
 进入剥离前先清扫录制期废弃的指令（如 `NARROW` 废弃的 `CONV`/`ADD.num` 与 `FWD` 旁路的地址计算），避免 `loop_unroll()` 复制死码并派生伪 `PHI`。
 
-`src/lj_opt_dce.c` 仅 76 行，两步完成 [[9]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_opt_dce.c)：先由 `dce_marksnap()`（`21-34`）扫过全部 `nsnap` 个 Snapshot 的 `SnapEntry`，将 `ref >= REF_FIRST` 置位 `IRT_MARK` 保住侧退恢复根；再由 `dce_propagate()`（`37-56`）用栈数组 `IRRef1 *pchain[IR__MAX]` 从 `nins - 1` 倒扫至 `REF_FIRST`——已标活则清标保留，未标活且 `!ir_sideeff(ir)` 则 `*pchain[ir->o] = ir->prev` 摘链并 `lj_ir_nop(ir)` 原地置 `IR_NOP`，保留指令则更新前驱指针并标活 `op1`/`op2 >= REF_FIRST`，最后清空 `J->bpropcache`。不紧缩搬移 `IR_NOP` 是因全量重编号成本高于汇编器跳过空槽，且逆向汇编器天然按需生成，故全编译器仅此一遍独立 DCE。
+`src/lj_opt_dce.c` 仅 75 行，两步完成 [[9]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_opt_dce.c)：先由 `dce_marksnap()`（`21-34`）扫过全部 `nsnap` 个 Snapshot 的 `SnapEntry`，将 `ref >= REF_FIRST` 置位 `IRT_MARK` 保住侧退恢复根；再由 `dce_propagate()`（`37-56`）用栈数组 `IRRef1 *pchain[IR__MAX]` 从 `nins - 1` 倒扫至 `REF_FIRST`——已标活则清标保留，未标活且 `!ir_sideeff(ir)` 则 `*pchain[ir->o] = ir->prev` 摘链并 `lj_ir_nop(ir)` 原地置 `IR_NOP`，保留指令则更新前驱指针并标活 `op1`/`op2 >= REF_FIRST`，最后清空 `J->bpropcache`。不紧缩搬移 `IR_NOP` 是因全量重编号成本高于汇编器跳过空槽，且逆向汇编器天然按需生成，故全编译器仅此一遍独立 DCE。
 
 ### 4.3 `loop_unroll` 复制替换全流程：免费 LICM、`ABCelim` 与 5 遍最小 `PHI` 合成
 

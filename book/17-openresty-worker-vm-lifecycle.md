@@ -46,7 +46,7 @@ if (ngx_process == NGX_PROCESS_SIGNALLER || ngx_test_config) {
 
 完成阶段处理器注册后，`ngx_http_lua_init` 调用 `ngx_http_lua_init_vm(&lmcf->lua, NULL, ...)`（`src/ngx_http_lua_util.c:3921-4010`）[[4]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_util.c) 在 Master 进程创建根 VM，依次完成：
 
-1. **创建状态机与三张注册表锚点**：`ngx_http_lua_new_state` 调用 `luaL_newstate()` 与 `luaL_openlibs(L)`；随后 `ngx_http_lua_init_registry` 在 `LUA_REGISTRYINDEX` 建立 `coroutines_key`（32 槽）、`socket_pool_key`（8 槽）与 `code_cache_key`（8 槽）。所有 C 静态地址键先经 `ngx_http_lua_lightudata_mask`（`src/ngx_http_lua_common.h:122-125`）掩码至 47 位有效载荷 [[1]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_common.h)，避开 [LJT-01](./01-tvalue-nan-tagging-gc64.md) 所述的 47 位光指针上限。
+1. **创建状态机与三张注册表锚点**：`ngx_http_lua_new_state` 调用 `luaL_newstate()` 与 `luaL_openlibs(L)`；随后 `ngx_http_lua_init_registry` 在 `LUA_REGISTRYINDEX` 建立 `coroutines_key`（32 槽）、`socket_pool_key`（8 槽）与 `code_cache_key`（8 槽）。所有 C 静态地址键先经 `ngx_http_lua_lightudata_mask`（`src/ngx_http_lua_common.h:182-186`）掩码至 47 位有效载荷 [[1]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_common.h)，避开 [LJT-01](./01-tvalue-nan-tagging-gc64.md) 所述的 47 位光指针上限。
 2. **注入 `ngx` 命名空间与全局写守卫**：`ngx_http_lua_init_globals` 预分配 115 槽 `ngx` 表并写入 `package.loaded.ngx`，接着调用 `luaopen_ffi`、执行第三方 `preload_hooks`、加载 `resty.core`，最后通过 `ngx_http_lua_inject_global_write_guard` 挂载 `_G` 元表，并在 `cf->pool` 上注册 `ngx_http_lua_cleanup_vm`（记于 `lmcf->vm_cleanup`）。
 
 VM 建好后，`init_by_lua*` 是否立即运行取决于 `lmcf->requires_shm`（`src/ngx_http_lua_module.c:1059-1071`）：只要配置里声明了任意 `lua_shared_dict`，由于 Nginx 此时尚未执行 `ngx_shm_alloc` 映射共享内存段，`init_handler` 会被推迟到 `ngx_http_lua_shared_memory_init`（`src/ngx_http_lua_api.c:195-211`）[[8]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_api.c)——每完成一个共享字典初始化递增 `lmcf->shm_zones_inited`，直到 `shm_zones_inited == shm_zones->nelts` 才在 Master 执行 `init_by_lua*`，保证脚本可安全预填全部共享字典。
@@ -78,10 +78,10 @@ if (ngx_process == NGX_PROCESS_HELPER
 
 ### 1.3 为何 LuaJIT 首轮增量 GC 就会彻底拆裂 CoW 共享页
 
-`openresty/luajit2` `v2.1-20261117` 中，所有受 GC 管理对象共享内联头部 `GCHeader`（`src/lj_obj.h:63`）[[22]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_obj.h)，三色标记字节 `marked`（1 B）直接嵌在对象偏移 +8 处，而 `src/lj_gc.h:26-44` 的全部状态翻转宏都是就地写操作 [[21]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_gc.h)：
+`openresty/luajit2` `v2.1-20261117` 中，所有受 GC 管理对象共享内联头部 `GCHeader`（`src/lj_obj.h:63`）[[22]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_obj.h)，三色标记字节 `marked`（1 B）直接嵌在对象偏移 +8 处，而 `src/lj_gc.h:17-44` 与 `src/lj_gc.c:38-39` 的全部状态翻转宏都是就地写操作 [[21]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_gc.h)：
 
 ```c
-/* openresty/luajit2/src/lj_obj.h:63 & src/lj_gc.h:26-44 */
+/* openresty/luajit2/src/lj_obj.h:63、src/lj_gc.h:17-44 & src/lj_gc.c:38-39 */
 #define GCHeader  GCRef nextgc; uint8_t marked; uint8_t gct
 
 #define LJ_GC_WHITE0    0x01
@@ -150,7 +150,7 @@ struct lua_State {
 };                       /* 共 112 B（上游 LuaJIT GC64 为 96 B；32 位 GC 为 80 B） */
 ```
 
-尾部 16 B 的 `exdata` 与 `exdata2` 是 OpenResty 维护自家 `luajit2` 分支最核心的改造之一（见 `src/ngx_http_lua_util.h:47-105`）[[3]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_util.h)。无此扩展时，每次获取当前请求指针 `r` 需查全局表 `__ngx_req`，获取当前协程上下文 `co_ctx` 需线性扫描 `user_co_ctx` 链表；启用 `exdata`/`exdata2` 后，两者均坍缩为单条 O(1) 指针加载，且可直接被 `resty.core` FFI 路径 JIT 内联。
+尾部 16 B 的 `exdata` 与 `exdata2` 是 OpenResty 维护自家 `luajit2` 分支最核心的改造之一（见 `src/ngx_http_lua_util.h:391-426`）[[3]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_util.h)。无此扩展时，每次获取当前请求指针 `r` 需查全局表 `__ngx_req`，获取当前协程上下文 `co_ctx` 需线性扫描 `user_co_ctx` 链表；启用 `exdata`/`exdata2` 后，两者均坍缩为单条 O(1) 指针加载，且可直接被 `resty.core` FFI 路径 JIT 内联。
 
 再算初始虚拟栈大小（`src/lj_state.c:38,173-179`，见 [LJT-04](./04-closures-upvalues-metatables-coroutines.md)）：
 
@@ -183,14 +183,23 @@ Worker 内全部协程的 `glref` 均指向同一个 `global_State`，共享字�
 /* openresty/luajit2/src/lj_api.c:1188-1216 核心步骤 */
 LUA_API void lua_resetthread(lua_State *L, lua_State *th)
 {
+  TValue *stend, *st;
+  th->dummy_ffid = FF_C;
   th->status = LUA_OK;
-  lj_func_closeuv(th, tvref(th->stack));     /* 关闭开放 upvalue，防跨请求捕获 */
-  lj_state_relimitstack(th);                 /* 收缩曾暴涨的栈回安全水位 */
-  th->base = tvref(th->stack) + 1 + LJ_FR2;  /* 重置栈基址与栈顶 */
-  th->top = th->base;
-  setnilV(th->top - 1);                      /* 切断对旧请求局部对象的引用 */
-  th->exdata = NULL;
-  th->exdata2 = NULL;
+  setmrefr(th->glref, L->glref);
+  setgcrefr(th->env, L->env);
+  th->cframe = NULL;
+  st = tvref(th->stack);
+  if (st != NULL) {
+    lj_state_relimitstack(th);               /* 先收缩曾暴涨的栈回安全水位 */
+    stend = st + th->stacksize;
+    st += 1 + LJ_FR2;                        /* 保留空栈 dummy 帧槽，定位新 base/top */
+    th->base = th->top = st;
+    lj_func_closeuv(L, st);                  /* 关闭开放 upvalue，防跨请求捕获 */
+    while (st < stend) setnilV(st++);        /* 整段清空栈槽，切断旧请求对象引用 */
+  }
+  th->exdata = L->exdata;
+  th->exdata2 = L->exdata2;
 }
 ```
 
@@ -208,10 +217,10 @@ Nginx 将 HTTP 请求拆分为 11 个有序阶段，`lua-nginx-module` 在各关
 
 Nginx 同阶段内各模块的执行顺序取决于编译链接顺序而非配置文件行序 [[25]](https://blog.openresty.com/en/openresty-execution-phases/)。`lua-nginx-module` 对阶段处理器数组做了两项方向相反的重排：
 
-1. **`rewrite`/`access`/`precontent` 首次请求自后移**：若未在 `http {}` 设置 `*_no_postpone on`，`ngx_http_lua_rewrite_handler`（`src/ngx_http_lua_rewriteby.c:55-95`）[[12]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_rewriteby.c) 与 `ngx_http_lua_access_handler`（`src/ngx_http_lua_accessby.c:66-102`）[[13]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_accessby.c) 在收到首条请求时用 `ngx_memmove` 把自己挪到所属阶段末尾并回退 `r->phase_handler--` 返回 `NGX_DECLINED`：
+1. **`rewrite`/`access`/`precontent` 首次请求自后移**：若未在 `http {}` 设置 `*_no_postpone on`，`ngx_http_lua_rewrite_handler`（`src/ngx_http_lua_rewriteby.c:44-78`）[[12]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_rewriteby.c) 与 `ngx_http_lua_access_handler`（`src/ngx_http_lua_accessby.c:41-76`）[[13]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_accessby.c) 在收到首条请求时用 `memmove` 把自己挪到所属阶段末尾并回退 `r->phase_handler--` 返回 `NGX_DECLINED`：
 
 ```c
-/* lua-nginx-module/src/ngx_http_lua_accessby.c:72-97 精简主干 */
+/* lua-nginx-module/src/ngx_http_lua_accessby.c:41-76 精简主干 */
 if (!lmcf->postponed_to_access_phase_end) {
     lmcf->postponed_to_access_phase_end = 1;
     ph = cmcf->phase_engine.handlers;
@@ -229,7 +238,7 @@ if (!lmcf->postponed_to_access_phase_end) {
 ```
 
    `access_by_lua*` 精准停在 `cur_ph->next - 2`，既排在原生 `allow`/`deny` 与 `auth_basic` 之后，又位于汇总 `satisfy all/any` 裁决的 `post_access`（`next - 1`）之前。同理，`rewrite_by_lua*` 默认晚于原生 `set`/`rewrite` 执行，除非显式打开 `rewrite_by_lua_no_postpone on`。
-2. **`log_by_lua*` 头插 index 0 与周期 `malloc_trim`**：`ngx_http_lua_init`（`src/ngx_http_lua_module.c:931-945`）将 `NGX_HTTP_LOG_PHASE` 原有处理器整体右移，把 `log_by_lua*` 插在 index 0，保证其永远早于 `ngx_http_log_module` 的 `access_log` 落盘，方便在日志阶段回写 `ngx.var` 指标。同时 `ngx_http_lua_log_handler`（`src/ngx_http_lua_logby.c:28-62`）[[15]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_logby.c) 每处理满 `lua_malloc_trim` 次请求（默认 1,000 次，`src/ngx_http_lua_module.c:1234`）便调用 glibc `malloc_trim(1)`。该调用只作用于 OpenSSL、PCRE 等使用的 glibc C 堆，对 LuaJIT 自主管理的 `lj_alloc` 内存段（见 [LJT-14](./14-lj-alloc-mmap-memory-arena.md)）毫无效果。
+2. **`log_by_lua*` 头插 index 0 与周期 `malloc_trim`**：`ngx_http_lua_init`（`src/ngx_http_lua_module.c:931-945`）将 `NGX_HTTP_LOG_PHASE` 原有处理器整体右移，把 `log_by_lua*` 插在 index 0，保证其永远早于 `ngx_http_log_module` 的 `access_log` 落盘，方便在日志阶段回写 `ngx.var` 指标。同时 `ngx_http_lua_log_handler`（`src/ngx_http_lua_logby.c:66-112`）[[15]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_logby.c) 每处理满 `lua_malloc_trim` 次请求（默认 1,000 次，`src/ngx_http_lua_module.c:1234`）便调用 glibc `malloc_trim(1)`。该调用只作用于 OpenSSL、PCRE 等使用的 glibc C 堆，对 LuaJIT 自主管理的 `lj_alloc` 内存段（见 [LJT-14](./14-lj-alloc-mmap-memory-arena.md)）毫无效果。
 
 ### 3.2 19 个 `NGX_HTTP_LUA_CONTEXT_*` 与可挂起 / 非挂起二分阵营
 
@@ -270,10 +279,10 @@ if (!lmcf->postponed_to_access_phase_end) {
 
 默认 `lua_code_cache on` 时，传统模式（`!OPENRESTY_LUAJIT`）在源码外层套一层 `return function() ... end` 闭包工厂，热路径命中后需 `lua_pcall` 调工厂并 `lua_setfenv` 绑环境；而 `OPENRESTY_LUAJIT` 模式（`src/ngx_http_lua_clfactory.c:753,871`）跳过工厂包装，直接缓存 chunk 闭包本身，并把注册表数组槽位写回配置项的整型 `*ref`，热路径命中压缩为单次 O(1) 的 `lua_rawgeti(L, -1, *ref)`，零哈希、零 `pcall`、零临时闭包，使 JIT Trace 跨数百万请求稳定复用同一 `GCproto`。
 
-一旦开启 `lua_code_cache off`，`ngx_http_lua_create_ctx`（`src/ngx_http_lua_util.h:333-348`）[[3]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_util.h) 为每条真实请求（`r->connection->fd != -1`）从零重建整台 VM：
+一旦开启 `lua_code_cache off`，`ngx_http_lua_create_ctx`（`src/ngx_http_lua_util.h:312-354`）[[3]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_util.h) 为每条真实请求（`r->connection->fd != -1`）从零重建整台 VM：
 
 ```c
-/* lua-nginx-module/src/ngx_http_lua_util.h:333-348 */
+/* lua-nginx-module/src/ngx_http_lua_util.h:312-354 */
 if (!llcf->enable_code_cache && r->connection->fd != (ngx_socket_t) -1) {
     if (ngx_http_lua_init_vm(&L, lmcf->lua, cycle, r->pool, lmcf,
                              r->connection->log, &cln) != NGX_OK) {
@@ -369,15 +378,17 @@ end
 `ngx.timer.at` 与 `ngx.timer.every`（`src/ngx_http_lua_timer.c`）[[16]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_timer.c) 脱离原请求运行，却与全 Worker 共享 VM 与连接槽位，受四道门禁约束：
 
 1. **创建期配额（`lua_max_pending_timers`，默认 1,024）**：拒绝 `EXIT_WORKER`；超限时显式返回 `nil, "too many pending timers"` 供调用方降级。通过后建独立协程锚定于 `coroutines_key`，`lua_xmove` 搬移闭包与显式参数（不可访问原请求 `ngx.ctx`/`ngx.var`/`ngx.req`）。
-2. **到期运行配额（`lua_max_running_timers`，默认 256）静默丢弃**：红黑树到期进入 `ngx_http_lua_timer_handler`（`src/ngx_http_lua_timer.c:697-705`），超限时仅打 `ALERT` 日志便 `goto failed` 销毁协程：
+2. **到期运行配额（`lua_max_running_timers`，默认 256）静默丢弃**：红黑树到期进入 `ngx_http_lua_timer_handler`（`src/ngx_http_lua_timer.c:556-563`），超限时格式化告警串并 `goto failed`（第 695–713 行统一打 `ALERT` 日志并销毁协程）：
 
 ```c
-/* lua-nginx-module/src/ngx_http_lua_timer.c:697-705 精简主干 */
+/* lua-nginx-module/src/ngx_http_lua_timer.c:556-563 精简主干 */
 if (lmcf->running_timers >= lmcf->max_running_timers) {
-    ngx_log_error(NGX_LOG_ALERT, ev->log, 0,
-                  "%i lua_max_running_timers are not enough",
-                  lmcf->max_running_timers);
-    goto failed;  /* 直接销毁定时器协程，用户 Lua 回调一次都不会执行 */
+    p = ngx_snprintf(errbuf, NGX_HTTP_LUA_TIMER_ERRBUF_SIZE - 1,
+                     "%i lua_max_running_timers are not enough",
+                     lmcf->max_running_timers);
+    *p = '\0';
+    errmsg = (const char *) errbuf;
+    goto failed;  /* 跳至 695 行打 ALERT 日志并销毁协程，用户 Lua 回调一次都不会执行 */
 }
 ```
 
@@ -404,12 +415,12 @@ $$
 \text{RPS}_{\text{sat}} = \frac{4,096}{3\text{ s}} \times 1 \approx 1,365.3\text{ req/s}
 $$
 
-  单 Worker 达 1,400 req/s 时，在途定时器需求达 4,200 > 4,096，每秒 34.7 条撞上 `ngx_http_lua_timer.c:697` 跳转 `goto failed` 静默丢弃，`flush_callback` 永不执行。1,400 req/s 下 236.3 s（2,000 req/s 下仅 12.9 s）即永久钉死 8,192 上限，且 4,096 全 Worker 共享槽位被占满后连带挤死健康的 `udp-logger`。
-- **修复路径与工程教训**：对应修复（`apache/apisix#14208`）将 `batch_max_size` 扩至 64（1,400 req/s 在途定时器降至 65.6 个、饱和线升至 87,381.3 req/s）并改用单长驻消费者定时器；同时绝不把共享计数扣减或锁释放唯一寄托在可能被静默丢弃的定时器回调上。
+  单 Worker 达 1,400 req/s 时，在途定时器需求达 4,200 > 4,096，每秒 34.7 条撞上 `ngx_http_lua_timer.c:556-563` 跳转 `goto failed` 静默丢弃，`flush_callback` 永不执行。1,400 req/s 下 236.3 s（2,000 req/s 下仅 12.9 s）即永久钉死 8,192 上限，且 4,096 全 Worker 共享槽位被占满后连带挤死健康的 `udp-logger`。
+- **修复路径与工程教训**：对应修复提案（`apache/apisix#14208`，截至 2026-12 仍处于 Open 状态）并非修改 `batch_max_size` 或改单消费者，而是记录每个已调度批次的时间戳并增设一条 Worker 级 `ngx.timer.every()` 周期清扫器（利用 `ngx.timer.every` 先续约下一次触发再校验 `max_running_timers` 的特性），将超期未启动的被弃批次补计为已丢弃并重建失落的缓冲定时器，使积压计数在压力消退后自动恢复；工程侧同时可将 `batch_max_size` 调大至 64（1,400 req/s 在途定时器降至 65.6 个、饱和线升至 87,381.3 req/s）或改用单长驻消费者定时器，绝不把共享计数扣减或锁释放唯一寄托在可能被静默丢弃的定时器回调上。
 
 ### 5.3 【公开事故】`lua_code_cache off` 触发 `server_rewrite_by_lua*` 错取全局 VM 500 崩溃与 Kong `nobody` 重跑 `init_by_lua` 权限拒绝（`lua-nginx-module#2531` 2026 & Kong `#8230` 2021）
 
-- **事故背景与影响**：`lua_code_cache off` 在两起公开事故中分别暴露源码缺陷与降权身份冲突。2026 年 10 月 `openresty/lua-nginx-module` PR `#2531` [[29]](https://github.com/openresty/lua-nginx-module/pull/2531) 揭示 `server_rewrite_by_lua*` 关闭缓存访问 `ngx.ctx` 或挂起恢复直接报 500（`attempt to index field 'ctx' (a nil value)`）；`Kong/kong#8230` [[30]](https://github.com/Kong/kong/issues/8230) 配置 `nginx_http_lua_code_cache = off` 后每条请求报 500：`failed to load the 'init_by_lua' handler: /usr/local/kong/.kong_env: Permission denied`。
+- **事故背景与影响**：`lua_code_cache off` 在两起公开事故中分别暴露源码缺陷与降权身份冲突。2026 年 10 月 `openresty/lua-nginx-module` PR `#2531` [[29]](https://github.com/openresty/lua-nginx-module/pull/2531) 揭示 `server_rewrite_by_lua*` 关闭缓存访问 `ngx.ctx` 或挂起恢复直接报 500（`attempt to index field 'ctx' (a nil value)`）；`Kong/kong#8230` [[30]](https://github.com/Kong/kong/issues/8230) 配置 `nginx_http_lua_code_cache = off` 后每条请求报 500，日志先报 `failed to read config file: .../servroot/.kong_env: Permission denied`，随即触发 `init_by_lua error: .../kong/conf_loader/init.lua:...: attempt to index local 'file_conf' (a nil value)`。
 - **一手根因拆解**：对照 `v0.10.31` 源码 `src/ngx_http_lua_server_rewriteby.c:40-58` [[18]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_server_rewriteby.c)：
 
 ```c

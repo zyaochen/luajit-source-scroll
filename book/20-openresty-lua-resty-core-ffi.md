@@ -1,15 +1,15 @@
 # LJT-20｜OpenResty 生产运行时与线上诊断｜lua-resty-core FFI 化重构、ngx.re PCRE2 JIT 与零拷贝缓冲
 
-> 拥有 Trace JIT 的 LuaJIT 嵌入 Nginx 之后，早期 OpenResty 仍长期徘徊在解释器速度区间：高频 `ngx.*` 接口最初都以传统 `lua_CFunction` 注册，录制期遇 `BC_FUNCC` 即触发 `recff_c` 退回，将热请求路径撕成碎片。`lua-resty-core` 通过在 `lua-nginx-module` 导出 198 处裸 C ABI（`ngx_http_lua_ffi_*`）、以 `ffi.C` 编译为单条 `IR_CALLXS` 并配模块级 4,096 B 复用缓冲，把网关热路径重新焊回原生机器码；在正则与缓冲两条热点上，迁移 PCRE2 JIT 配齐 `jo` 缓存、`lua_regex_match_limit` 熔断与 `ngx_http_lua_pcrefix.c` 池接管，叠加 `ngx.print(table)` 两趟直拷与 `string.buffer` COW 零拷贝通道，构成现代 OpenResty 数据面的三根支柱。
+> 拥有 Trace JIT 的 LuaJIT 嵌入 Nginx 之后，早期 OpenResty 仍长期徘徊在解释器速度区间：高频 `ngx.*` 接口最初都以传统 `lua_CFunction` 注册，录制期遇 `BC_FUNCC` 即触发 `recff_c` 退回，将热请求路径撕成碎片。`lua-resty-core` 通过在 `lua-nginx-module` 导出 182 个裸 C ABI（`ngx_http_lua_ffi_*`）、以 `ffi.C` 编译为单条 `IR_CALLXS` 并配模块级 4,096 B 复用缓冲，把网关热路径重新焊回原生机器码；在正则与缓冲两条热点上，迁移 PCRE2 JIT 配齐 `jo` 缓存、`lua_regex_match_limit` 熔断与 `ngx_http_lua_pcrefix.c` 池接管，叠加 `ngx.print(table)` 两趟直拷与 `string.buffer` COW 零拷贝通道，构成现代 OpenResty 数据面的三根支柱。
 
 ## 导读 · 先给结论
 
 [LJT-19](./19-openresty-shdict-lrucache-locks.md) 剖析了 `ngx.shared.DICT` 共享内存红黑树与 Worker 级 `resty.lrucache` 的两级缓存分工。即便缓存命中率已达 99%，若单次请求在读变量、跑正则、做编解码或拼响应体时频繁触发 NYI 退回、逐请求重编正则或制造临时串风暴，单 Worker 的 CPU 上限与 GC 尾延迟仍会迅速失守。
 
-对照 `openresty/lua-nginx-module` `v0.10.31`（commit `4b21d8f5fd`）、`openresty/lua-resty-core` `v0.1.32`（及对齐 `v0.10.31` 的 `v0.1.34`）与 `openresty/luajit2` `v2.1-20261117` 源码及 `calc/20.py` 复算结果，核心结论如下：
+对照 `openresty/lua-nginx-module` `v0.10.31`（commit `4b21d8f5fd`）、`openresty/lua-resty-core` `v0.1.32`（及对齐 `v0.10.31` 的 `v0.1.34rc3`）与 `openresty/luajit2` `v2.1-20261117` 源码及 `calc/20.py` 复算结果，核心结论如下：
 
 - **旧 Lua C API 以 `BC_FUNCC` 撕裂热 Trace**：在 `lj_record.c:2752` 与 `lj_ffrecord.c:163-196` 中，普通 `lua_CFunction`（`ffid == FF_C`）落入 `recff_c -> recff_nyi`，触发 `LJ_TRERR_TRACEUV` 中止或 `recff_stitch` 缝合断链，并丢弃跨调用 LICM、CSE 与分配下沉。按 `calc/20.py` 模型（旧 C 边界 180 ns + 断链惩罚 350 ns 对照 FFI `IR_CALLXS` 18 ns），12 次 API 热路径耗时从 9.16 us 降至 3.02 us（3.04 倍），16 Worker 纯 CPU 上限从 1,746,725 req/s 升至 5,305,040 req/s。
-- **`lua-resty-core` 以 198 处裸 C 符号与 4,096 B 缓冲重塑 ABI**：自 `v0.10.16` 起 `resty.core` 强制内置加载（`ngx_http_lua_util.c:3998`），HTTP 子系统自动装配 18 个子模块（加 `base` 共 19 个）。裸 C 函数零 `lua_State *` 栈操作，借 `thread.exdata()` 取 `r`，在 `lj_crecord.c:1302` 编成单条 `IR_CALLXS`；常驻 4,096 B `str_buf` 使 3,072 B 以内 Base64 编码、常规 `ngx.var` 与 4 KiB 以内 `shdict:get` 零 C 堆分配，PR `#414` 消除了溢出路径的尾调用 `NYIRETL`。
+- **`lua-resty-core` 以 182 个裸 C 符号与 4,096 B 缓冲重塑 ABI**：自 `v0.10.16` 起 `resty.core` 强制内置加载（`ngx_http_lua_util.c:3998`），HTTP 子系统自动装配 18 个子模块（加 `base` 共 19 个）。裸 C 函数零 `lua_State *` 栈操作，借 `thread.exdata()` 取 `r`，在 `lj_crecord.c:1302` 编成单条 `IR_CALLXS`；常驻 4,096 B `str_buf` 使 3,072 B 以内 Base64 编码、常规 `ngx.var` 与 4 KiB 以内 `shdict:get` 零 C 堆分配，PR `#414` 消除了溢出路径的尾调用 `NYIRETL`。
 - **`ngx.re` 迁移 PCRE2 JIT 依赖四道守卫**：`jo` 开启 `pcre2_jit_compile` 原生编译与 `resty.lrucache` 缓存（默认 1,024 槽）；漏 `o` 逐请求建 512 B 池重编，100,000 次/s 耗 1.80 核（慢 150 倍）。面对 `(a+)+$` 在 $`L = 30`$ 达 $`2^{30}`$ 步的 ReDoS 爆炸，设 `lua_regex_match_limit` 绑定 `pcre2_set_match_limit` 可在返回 `-47` 时 0.10 ms 熔断；`ngx_http_lua_pcrefix.c` 接管分配器防 PCRE2 逃出正则池。
 - **零拷贝缓冲按消费者分层**：64 KiB 响应体（64 × 1 KiB）循环 `..` 产生 63 个短命 `GCstr` 与 2,079.0 KiB 拷贝（32.5 倍），`table.concat` + `ngx.print` 产生 128.0 KiB 双趟拷贝；`ngx.print(chunks)` 两趟直拷入 `ngx_buf_t` 仅 64.0 KiB 单趟拷贝且 0 B `GCstr`；对接 FFI 库走复用 `string.buffer`（`SBufExt` 72 B）配 `buf:set()` COW 与 `buf:reserve()` / `buf:ref()`，同样 0 B `GCstr`。
 - **线上事故集中于回溯失控、PCRE2 口径迁移与跨 `fork()` 约束**：Cloudflare 2019 年因 WAF 正则回溯与误删护栏致 27 分钟全球 502；OpenResty 1.25.3.1 迁 PCRE2 曾因连续捕获+DFA 错算 `ovecpair` 写穿 24 B 堆块（PR `#2291`）；macOS 上 PCRE `MAP_JIT` 页不跨 `fork()` 继承致 Worker `SIGSEGV`（PR `#247`）。
@@ -19,7 +19,7 @@
 | 章节 | 核心问题 | 关键源码 | 配图 |
 |---|---|---|---|
 | 第 1 章 | 旧 Lua C API 为何触发 `BC_FUNCC` NYI 并撕裂热 Trace | `lj_record.c`、`lj_ffrecord.c`、`ngx_http_lua_string.c` | `fig-02`、`fig-03` |
-| 第 2 章 | `lua-resty-core` 198 处裸 FFI ABI、4 KiB 缓冲与零分配表 | `base.lua`、`var.lua`、`shdict.lua`、`ctx.lua`、`lj_crecord.c` | `fig-04`、`fig-05` |
+| 第 2 章 | `lua-resty-core` 182 个裸 FFI ABI、4 KiB 缓冲与零分配表 | `base.lua`、`var.lua`、`shdict.lua`、`ctx.lua`、`lj_crecord.c` | `fig-04`、`fig-05` |
 | 第 3 章 | `ngx.re` PCRE2 JIT、`jo` 缓存、ReDoS 熔断与 `pcrefix` | `ngx_http_lua_regex.c`、`ngx_http_lua_pcrefix.c`、`regex.lua` | `fig-06`、`fig-07` |
 | 第 4 章 | `ffi.string`、`ngx.print(table)` 与 `string.buffer` 协同 | `ngx_http_lua_output.c`、`ngx_http_lua_util.c`、`lib_buffer.c`、`lj_buf.h` | `fig-08` |
 | 第 5 章 | 3 起公开事故复盘 + 1 起 16 Worker 网关改造示意算例 | Cloudflare 2019、PR `#2291`、PR `#247`、`calc/20.py` | `fig-09` |
@@ -72,7 +72,7 @@ LuaJIT 无法透视外部 C 函数机器指令，也无从假设其是否改动�
 
 ### 1.2 传统 `lua_CFunction` 的虚拟栈封箱与 GC 分配税
 
-在 `lua-nginx-module` `v0.10.31` 的 `src/ngx_http_lua_string.c` 中，仍保留着 4 个早期 `lua_CFunction`（`encode_args`、`decode_args`、`quote_sql_str`、`hmac_sha1`），与同文件下半部新导出的 11 个 `ngx_http_lua_ffi_*` 函数形成鲜明对比 [[11]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_string.c)：
+在 `lua-nginx-module` `v0.10.31` 的 `src/ngx_http_lua_string.c` 中，仍保留着 4 个早期 `lua_CFunction`（`encode_args`、`decode_args`、`quote_sql_str`、`hmac_sha1`），与同文件下半部新导出的 12 个 `ngx_http_lua_ffi_*` 函数形成鲜明对比 [[11]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_string.c)：
 
 ```c
 /* lua-nginx-module v0.10.31 src/ngx_http_lua_string.c:60-105 节选 */
@@ -119,7 +119,7 @@ $$
 
 ### 2.1 `ngx_http_lua_ffi_*` 裸 C ABI 与 `IR_CALLXS` 编译通路
 
-`lua-nginx-module` `v0.10.31` 的 `src/*.c` 共导出 198 处 `ngx_http_lua_ffi_*` 函数，覆盖变量、共享字典、正则、请求与响应头、编解码摘要、上下文、阶段、负载均衡、SSL 握手、管道与日志等模块 [[9]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_variable.c) [[10]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_shdict.c) [[12]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_headers.c)。全部导出函数恪守四条契约：
+`lua-nginx-module` `v0.10.31` 的 `src/*.c` 共导出 182 个 `ngx_http_lua_ffi_*` 函数，覆盖变量、共享字典、正则、请求与响应头、编解码摘要、上下文、阶段、负载均衡、SSL 握手、管道与日志等模块 [[9]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_variable.c) [[10]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_shdict.c) [[12]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_headers.c)。全部导出函数恪守四条契约：
 
 1. **借 `thread.exdata()` 取裸指针 `ngx_http_request_t *r`**：`base.lua:250-257` 调用 `openresty/luajit2` 扩展快函数 `thread.exdata()`，编译为单条 `IR_FLOAD` 直接从当前协程尾槽读出 `r`，仅在无 `exdata` 的旧 VM 回退 `getfenv(0).__ngx_req`。
 2. **输入以 `(const u_char *ptr, size_t len)` 零拷贝透传**：LuaJIT 录制器将 `GCstr` 编成 `IR_STRREF` 直传数据首地址，支持二进制安全且零拷贝。
@@ -183,7 +183,7 @@ end
 
 ### 2.4 强制内置加载与版本 ABI 锁定
 
-自 `lua-nginx-module` `v0.10.16` 起，`lua_load_resty_core` 指令已废弃（`ngx_http_lua_directive.c:190-196`），VM 创建期在 `ngx_http_lua_util.c:3997-4003` 无条件 `require("resty.core")` [[7]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_directive.c)。入口 `lib/resty/core.lua` 在 HTTP 子系统装配 18 个子模块（加 `base` 共 19 个；Stream 装配 13 个）。因 `ffi.cdef` 无编译期头校验，`base.lua:19-38` 启动首行即校验 `ngx.config.ngx_lua_version`（`v0.1.32` 锁 `10029`，对齐 `v0.10.31` 的 `v0.1.34` 锁 `10031`），防止混装引发静默内存错位。
+自 `lua-nginx-module` `v0.10.16` 起，`lua_load_resty_core` 指令已废弃（`ngx_http_lua_directive.c:190-196`），VM 创建期在 `ngx_http_lua_util.c:3997-4003` 无条件 `require("resty.core")` [[7]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_directive.c)。入口 `lib/resty/core.lua` 在 HTTP 子系统装配 18 个子模块（加 `base` 共 19 个；Stream 装配 13 个）。因 `ffi.cdef` 无编译期头校验，`base.lua:19-38` 启动首行即校验 `ngx.config.ngx_lua_version`（`v0.1.32` 锁 `10029`，对齐 `v0.10.31` 的 `v0.1.34rc3` 锁 `10031`），防止混装引发静默内存错位。
 
 ![resty.core 子模块与 FFI 导出层的职责归属](assets/20-openresty-lua-resty-core-ffi/fig-05.svg)
 
@@ -305,7 +305,7 @@ $$
 S_{\text{concat}} = \sum_{k=2}^{N} k \cdot B = \left(\frac{N(N+1)}{2} - 1\right) B
 $$
 
-按 `calc/20.py` 对 64 KiB 响应体复算：16 × 4 KiB 产生 540.0 KiB 拷贝（8.4 倍）与 15 个短命 `GCstr`；64 × 1 KiB 飙至 2,079.0 KiB 拷贝（32.5 倍）与 63 个短命 `GCstr`，30,000 req/s 下临时分配高达 60.97 GiB/s。即便改用 `table.concat(chunks)` 加 `ngx.print(str)`，仍需第一趟拷成 64.0 KiB `GCstr`、第二趟再拷进 Nginx `ngx_buf_t`，共 128.0 KiB（2.0 倍）拷贝且在 Lua 堆留 64.0 KiB 垃圾。
+按 `calc/20.py` 对 64 KiB 响应体复算：16 × 4 KiB 产生 540.0 KiB 拷贝（8.4 倍）与 15 个短命 `GCstr`；64 × 1 KiB 飙至 2,079.0 KiB 拷贝（32.5 倍）与 63 个短命 `GCstr`，30,000 req/s 下仅响应体拼接的临时分配即高达 59.48 GiB/s（60,908.2 MiB/s）。即便改用 `table.concat(chunks)` 加 `ngx.print(str)`，仍需第一趟拷成 64.0 KiB `GCstr`、第二趟再拷进 Nginx `ngx_buf_t`，共 128.0 KiB（2.0 倍）拷贝且在 Lua 堆留 64.0 KiB 垃圾。
 
 ### 4.2 `ngx.print(table_of_chunks)` 两趟扁平直拷进 `ngx_buf_t`
 
@@ -493,7 +493,7 @@ end
 
 [27] OpenResty. lua-nginx-module PR #2291: bugfix: correct offset vector memory allocation size for PCRE2 (2024) [https://github.com/openresty/lua-nginx-module/pull/2291](https://github.com/openresty/lua-nginx-module/pull/2291)
 
-[28] OpenResty (Datong Sun et al.). lua-resty-core PR #247: improved heuristics for the PCRE MAP_JIT workaround on macOS (2019) [https://github.com/openresty/lua-resty-core/pull/247](https://github.com/openresty/lua-resty-core/pull/247)
+[28] OpenResty (Thibault Charbonnier et al.). lua-resty-core PR #247: improved heuristics for the PCRE MAP_JIT workaround on macOS (2019) [https://github.com/openresty/lua-resty-core/pull/247](https://github.com/openresty/lua-resty-core/pull/247)
 
 ---
 

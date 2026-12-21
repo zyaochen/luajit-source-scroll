@@ -143,14 +143,14 @@ typedef struct StrInternState {
 3. **链表查重与复活**：沿 `gcnext(o)` 遍历，先比对 `sx->hash == hash && sx->len == len`，再调 `memcmp`。命中即返回已有 `GCstr *`（若恰好处于待清扫旧白态则就地 `flipwhite(o)` 复活）。
 4. **未命中分配与 100% 负载扩容**：进入 `lj_str_alloc` 分配 `lj_str_size(len)` 字节并头插入桶；当 `g->str.num++ > g->str.mask`（负载因子突破 100%）时调用 `lj_str_resize(L, (g->str.mask << 1) + 1)` 将桶数翻倍。
 
-桶数组初始下限为 `LJ_MIN_STRTAB = 256`，上限为 `LJ_MAX_STRTAB = 1 << 26`（67,108,864 桶） [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_def.h)。按 `calc/02.py` 复算仅桶数组本身在不同驻留规模下的内存开销：
+桶数组初始下限为 `LJ_MIN_STRTAB = 256`，宏上限为 `LJ_MAX_STRTAB = 1 << 26`（67,108,864）；因 `src/lj_str.c:136` 使用 `newmask >= LJ_MAX_STRTAB - 1` 守卫，实际可扩容到的最大桶数为 $`2^{25}`$（33,554,432 桶） [[3]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_str.c) [[6]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_def.h)。按 `calc/02.py` 复算仅桶数组本身在不同驻留规模下的内存开销：
 
 | 驻留桶数 `mask + 1` | GC64 桶数组占用（8 B/桶） | 非 GC64 桶数组占用（4 B/桶） | GC 缩容触发阈值（`num <= mask >> 2`） |
 |---:|---:|---:|---:|
 | 256（初始下限） | 2.0 KiB | 1.0 KiB | 不再缩容（`mask <= 511`） |
 | 65,536（64 K） | 512.0 KiB（0.50 MiB） | 256.0 KiB（0.25 MiB） | 16,383 串 |
 | 1,048,576（1 M） | 8,192.0 KiB（8.00 MiB） | 4,096.0 KiB（4.00 MiB） | 262,143 串 |
-| 67,108,864（上限 $`2^{26}`$） | 524,288.0 KiB（512.00 MiB） | 262,144.0 KiB（256.00 MiB） | 16,777,215 串 |
+| 33,554,432（实测扩容上限 $`2^{25}`$） | 262,144.0 KiB（256.00 MiB） | 131,072.0 KiB（128.00 MiB） | 8,388,607 串 |
 
 全局唯一性让两类核心操作极快：同一虚拟机内不存在内容相同却地址不同的两份 `GCstr`，因此 `s1 == s2` 在解释器与 JIT 机器码中恒为单条 64 位寄存器比较（$`O(1)`$）；`GCtab` 查找字符串键时直接读 `key->sid & t->hmask` 并比对指针地址，完全免除字节扫描。硬币的另一面则是把比较成本前置为创建成本——任何只读一次的长响应体或临时拼串进入 Lua 字符串域，都会为驻留表和 GC 买单。
 
@@ -415,7 +415,7 @@ end
 
 ### 4.3 全线 JIT 录制与 lj_serialize_peektype 类型特化
 
-核对 `src/lib_buffer.c` 与 `src/lj_ffrecord.c:1242-1480`，除慢路径 `buffer.new` 和 `buf:free` 外，其余全部 16 个方法与函数均带 `LJLIB_REC(.)` 录制器 [[11]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lib_buffer.c) [[16]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_ffrecord.c)：
+核对 `src/lib_buffer.c` 与 `src/lj_ffrecord.c:1242-1484`，除慢路径 `buffer.new`、`buf:free` 及终结器 `__gc` 外，其余全部 16 个方法与函数均带 `LJLIB_REC(.)` 录制器 [[11]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lib_buffer.c) [[16]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_ffrecord.c)：
 
 - **`#buf`、`skip`、`commit`、`ref` 零 C 调用**：完全内联为 SSA IR 指针算术，例如 `recff_buffer_method_commit` 仅发射 `IRFL_SBUF_W`/`E` 加载、`IR_ULE` 越界守卫与 `IR_ADD` 回写，在 x86-64/ARM64 上落为数条原生指令。
 - **`put`/`putf` 与常量折叠联动**：连续传入多个常量字面量会在录制期经 `lj_opt_fold.c` 合并为单条常量 `IR_KGC` 写入 [[15]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_opt_fold.c)。
@@ -453,7 +453,7 @@ end
 ### 5.3 【公开事故】LuaJIT string.buffer 缺失 GC 步进与 Userdata 估算偏差致 OOM（LuaJIT#872，2022）
 
 - **追踪与现象**：2022 年 7 月 21 日 `capr` 在官方 `LuaJIT/LuaJIT#872` 报告：处理 HTTP/SMTP/DIMSE 二进制流时，循环执行 `buffer.new():reserve(65536)` 会迅速触发进程 OOM，即便每个缓冲区离开循环体即无引用；同等体量的 `ffi.new("char[?]", 65536)` 却能被 GC 正常回收，用户被迫到处手写 `buf:free()` 救急 [[21]](https://github.com/LuaJIT/LuaJIT/issues/872)。
-- **双根因与修复**：Mike Pall 于 2022 年 7 月 28 日连发两笔补丁修复（OpenResty 于 `luajit2 v2.1-20230119` 合入）：一是提交 `9c3df68a1e` 补齐 `lib_buffer.c` 方法缺失的 `lj_gc_check(L)` 步进触发点 [[22]](https://github.com/LuaJIT/LuaJIT/commit/9c3df68a1e)；二是提交 `a7d0265480` 修复 Lua 5.1 沿袭的 userdata 附着托管内存 GC 估算偏差——此前 GC 仅看到 120 B 的 `GCudata` 壳体而低估了背后的 64 KiB 堆数组，致使回收节奏滞后于分配 [[23]](https://github.com/LuaJIT/LuaJIT/commit/a7d0265480)。
+- **双根因与修复**：Mike Pall 于 2022 年 7 月 28 日连发两笔补丁修复（OpenResty 自 `luajit2 v2.1-20220915` 起合入）：一是提交 `9c3df68a1e` 补齐 `lib_buffer.c` 方法缺失的 `lj_gc_check(L)` 步进触发点 [[22]](https://github.com/LuaJIT/LuaJIT/commit/9c3df68a1e)；二是提交 `a7d0265480` 修复 Lua 5.1 沿袭的 userdata 附着托管内存 GC 估算偏差——此前 GC 仅看到 120 B 的 `GCudata` 壳体而低估了背后的 64 KiB 堆数组，致使回收节奏滞后于分配 [[23]](https://github.com/LuaJIT/LuaJIT/commit/a7d0265480)。
 - **工程边界**：即使运行在已修复版本上，`buffer.new()` 仍属慢路径分配，应当在模块级或连接级长期复用并调用 `reset()`；且 Mike Pall 在 `#872` 明确指出，该估算修复仅适用于使用 LuaJIT 托管分配器的 `string.buffer`，外部 `malloc`/`mmap` 挂载在 `userdata`/`cdata` 上仍不可被 Lua GC 感知 [[21]](https://github.com/LuaJIT/LuaJIT/issues/872)。
 
 ### 5.4 【示意】16 Worker API 网关审计报文拼装：从 204.5 MiB/s 驻留风暴到 9.9 MiB/s 缓冲复用

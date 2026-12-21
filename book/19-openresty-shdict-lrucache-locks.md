@@ -38,7 +38,7 @@ Nginx Master 在 `fork()` 派生 Worker 之前通过 `mmap(MAP_SHARED | MAP_ANON
 对照 `ngx_rbtree.h` 与 `ngx_http_lua_shdict.h` 可还原每个 KV 节点的精确字节布局 [[1]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_shdict.h) [[5]](https://github.com/nginx/nginx/blob/release-1.31.10/src/core/ngx_rbtree.h)：
 
 ```c
-/* nginx release-1.31.10 src/core/ngx_rbtree.h:20-28 */
+/* nginx release-1.31.10 src/core/ngx_rbtree.h:20-29 */
 struct ngx_rbtree_node_s {
     ngx_rbtree_key_t       key;     /* 8 B: CRC32 哈希 */
     ngx_rbtree_node_t     *left, *right, *parent;  /* 24 B */
@@ -73,7 +73,7 @@ typedef struct {
 |---|---|---|---|
 | `0..7 B` | `ngx_rbtree_node_t.key` | 8 B | 32 位 `ngx_crc32_short(key, key_len)` 哈希 |
 | `8..31 B` | `left` / `right` / `parent` | 24 B | 红黑树三叉指针，`O(log N)` 查找删除 |
-| `32..35 B` | `color` / `value_type` / `key_len` | 4 B | 红黑颜色、类型枚举（0–5）、16 位键长 |
+| `32..35 B` | `color` / `value_type` / `key_len` | 4 B | 红黑颜色、类型枚举（0/1/3/4/5）、16 位键长 |
 | `36..39 B` | `value_len` | 4 B | 标量字节长或 List 元素个数 |
 | `40..47 B` | `expires` | 8 B | 毫秒绝对过期时刻，0 表示永不过期 |
 | `48..63 B` | `queue`（`prev` / `next`） | 16 B | LRU 双向链表，头新尾旧 |
@@ -103,7 +103,7 @@ setvalue:
     ngx_memcpy(p, (double *) &num, sizeof(double));
 ```
 
-当新建键 `K2` 与已有键 `K1` 发生 CRC32 碰撞时，第 1891 行 `ngx_memn2cmp` 对比的是未初始化的 Slab 脏字节。若脏字节相对 `K1` 的比较方向与真实 `K2` 相反，`K2` 便落入错误子树；随后第 1911 行写入真实键字节，树序已被永久破坏。此后 `get(K2)` 永远沿正确方向走偏并返回 `nil`，树内残留无法读取也无法删除的「幽灵键」，重复 `incr(K2, 1, 0)` 更会不断追加孤儿节点。2026 年 12 月 Issue `#2571` 曝光该缺陷，同日 PR `#2573` 将 `ngx_copy` 移至 `ngx_rbtree_insert()` 之前予以修正 [[26]](https://github.com/openresty/lua-nginx-module/issues/2571) [[27]](https://github.com/openresty/lua-nginx-module/pull/2573)。
+当新建键 `K2` 与已有键 `K1` 发生 CRC32 碰撞时，第 1891 行 `ngx_memn2cmp` 对比的是未初始化的 Slab 脏字节。若脏字节相对 `K1` 的比较方向与真实 `K2` 相反，`K2` 便落入错误子树；随后第 1911 行写入真实键字节，树序已被永久破坏。此后 `get(K2)` 永远沿正确方向走偏并返回 `nil`，树内残留无法读取也无法删除的「幽灵键」，重复 `incr(K2, 1, 0)` 更会不断追加孤儿节点。2026 年 12 月 Issue `#2571` 曝光该缺陷，同日社区提交 PR `#2573` 提出将 `ngx_copy` 移至 `ngx_rbtree_insert()` 之前的修复方案（截至 2026 年 12 月尚未合并）[[26]](https://github.com/openresty/lua-nginx-module/issues/2571) [[27]](https://github.com/openresty/lua-nginx-module/pull/2573)。
 
 ### 1.3 Nginx `ngx_slab_pool_t` 9 档页内分级与容量悬崖
 
@@ -254,7 +254,7 @@ Worker 私有缓存的真正约束在于进程数乘数 $`W`$。对 16 Worker �
 
 ```text
 [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0,
- 500.0, 500.0, 500.0, 500.0, 500.0, 500.0, 500.0, 500.0, 489.0] -> 共 18 次探锁 (5,000.0 ms)
+ 500.0, 500.0, 500.0, 500.0, 500.0, 500.0, 500.0, 500.0, 489.0] -> 共 18 轮退避重探 (含首次共 19 次 add, 5,000.0 ms)
 ```
 
 较 1 ms 固定轮询（5,000 次探锁），指数退避将锁区轰击量压低 277.8 倍。以 1,000 路并发同时未命中、L3 RTT 为 40 ms 为例：无锁时 1,000 次直打 L3；加锁后仅首请求查 1 次 L3，其余 999 路在 `1 + 2 + 4 + 8 + 16 + 32 = 63 ms` 内经 6 次探锁全部苏醒，双检 L2 命中后回填本地 L1。同时 FFI `cdata` 的 `__gc` 终结器会在异常漏解时兜底释放锁（旧版全局 `memo` 终结器重入溢出事故见 [LJT-03](./03-gctab-array-hash-brent.md)）。
@@ -380,7 +380,7 @@ _, err = handle.endpoint_dict:safe_set(endpoint_key, endpoint_content)
 - [ ] **消除跨两个 `shdict` 键的无锁版本校验**：杜绝先写 `<key>#version` 再写 `<key>` 的非原子写序（复现 APISIX `#14149`）；版本号与载荷需打包进单键原子写入，或改用单键加短 TTL 刷新。
 - [ ] **升级 `lua-resty-lock` 至含 `c99d6d78` 令牌校验版本并守双检流程**：锁键独享小共享区避免被淘汰，遵循「抢锁前查 L2 → 获锁双检 L2 → 查 L3 回填 → 异常必解锁」，并为慢上游配置合理 `exptime` 与 `resurrect_ttl`。
 - [ ] **升级 `lua-resty-mlcache` 至 2.8.0+ 并将 `update()` 迁入后台定时器**：借 `MAX_HOLE_SCAN = 1000` 避免 IPC 空洞卡死，由 `ngx.timer.every`（50–200 ms）驱动轮询隔离数据面延迟；36 核万事件以上高频广播迁移至 `lua-resty-events`（UNIX Socket）。
-- [ ] **核对 `lua-nginx-module` 并发补丁与 `ngx_shmtx_lock` 采样基线**：确认线上构建已含 PR `#2556`（List 解后读修复）与 PR `#2573`（`shdict:incr` 建树写序修复）；多核 CPU 飙升而吞吐停滞时，用 `perf` / eBPF 火焰图核查 `ngx_shmtx_lock` 与 `sem_wait` 占比（[LJT-22](./22-jit-v-dump-profile-systemtap-ebpf.md)）。
+- [ ] **核对 `lua-nginx-module` 并发补丁与 `ngx_shmtx_lock` 采样基线**：确认线上构建已合入 PR `#2556`（List 解后读修复），并跟踪未合并的 PR `#2573`（`shdict:incr` 建树写序修复）进展；多核 CPU 飙升而吞吐停滞时，用 `perf` / eBPF 火焰图核查 `ngx_shmtx_lock` 与 `sem_wait` 占比（[LJT-22](./22-jit-v-dump-profile-systemtap-ebpf.md)）。
 
 ---
 

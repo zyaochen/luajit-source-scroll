@@ -11,7 +11,7 @@
 - **虚拟栈四段隔离与无表类型直译**：`lua_State` 以连续 8 B `TValue` 槽承载虚拟栈，`LJ_FR2=1`（GC64）初始物理分配 49 槽（392 B，含 `LJ_STACK_START=40`、1 哨兵槽与 `LJ_STACK_EXTRA=8` 槽），逻辑上限 `LUAI_MAXSTACK=65,500` 槽（511.72 KiB）；C 函数单帧上限 `LUAI_MAXCSTACK=8,000` 槽，距伪索引起点 `LUA_REGISTRYINDEX=-10000` 留有 1,999 槽隔离带。`lua_type` 凭 64 位魔数 `U64x(75a06,98042110)` 单条移位译出全部 `LUA_T*`。
 - **`LJ_FR2` 双槽帧头与低 3 位八态标记**：GC64 下 `LJ_FR2=1` 将普通帧头扩至 2 槽（16 B）、续体帧扩至 4 槽（32 B）；借 `BCIns` 4 B 对齐与 `TValue` 8 B 对齐空出的低 3 位，`lj_frame.h` 编码 `FRAME_LUA` 至 `FRAME_PCALLH` 共 8 种帧类，取消独立 `CallInfo` 数组。
 - **零建立开销保护帧与双链步进**：Lua 侧 `pcall`/`xpcall` 作为汇编 Fast Function 复用当前 `CFRAME`，写 `16+FRAME_PCALL`（22）或 `24+FRAME_PCALL`（30）直跳，无异常热路径约 2.5 ns（比 Lua 5.1 `setjmp` 快 8.0 倍），JIT 下经 `recff_pcall`/`recff_xpcall` 完全内联（0.00 ms）。出错时 `lj_err_run` 调 `finderrfunc` 同步步进虚拟栈与 `L->cframe`，先置 `LUA_ERRERR` 跑完 `errfunc` 再展开。
-- **`LJ_UNWIND_EXT` 双向 C++ 互操作与 `LJ_UNWIND_JIT`**：主流平台默认外部展开（x86-64 POSIX `CFRAME_SIZE=80 B`，较 INT 省 16 B）。抛错时以 `LUAJIT2\0` 类码经 `_Unwind_RaiseException` 两阶段展开：C++ 对象正常析构，C++ 异常被 `pcall` 捕为「C++ exception」，MCode 段首 60 B FDE 模板则令 Trace 内 OOM 借 `lj_trace_unwind` 退回 Side Exit。
+- **`LJ_UNWIND_EXT` 双向 C++ 互操作与 `LJ_UNWIND_JIT`**：主流平台默认外部展开（x86-64 POSIX `CFRAME_SIZE=80 B`，较 `LJ_NO_UNWIND` 省 16 B）。抛错时以 `LUAJIT2\0` 类码经 `_Unwind_RaiseException` 两阶段展开：C++ 对象正常析构，C++ 异常被 `pcall` 捕为「C++ exception」，MCode 段首 60 B FDE 模板则令 Trace 内 OOM 借 `lj_trace_unwind` 退回 Side Exit。
 - **1 比特 `CFRAME_RESUME` 划定协程挂起红线**：16 B 对齐的 `L->cframe` 借 bit 0 标记当前帧是否由 `lj_vm_resume` 建立。跨越 Lua 帧与 `FF_pcall`/`FF_xpcall`/`FF_tostring` 保位允许挂起；一旦经 `lua_call`/`lua_pcall`、`string.format`、`require`、`table.sort` 或 FFI Callback 重入，新 `CFRAME` 清零 bit 0，后续 `lua_yield` 立抛 `attempt to yield across C-call boundary`。
 
 ![异常处理四代演进：从setjmp到DWARF2零开销展开](assets/07-lua-c-api-stack-pcall-exceptions/fig-01.svg)
@@ -112,7 +112,7 @@ PUC-Rio Lua 5.1 另辟平行 `CallInfo` 数组存放调用元数据 [[24]](https
 | 1（0b001） | `FRAME_C` | `delta \| 1` | `(char *)f - (ftsz & ~7)` | C API 非保护调用 `lua_call`（`lj_vm_call`） |
 | 2（0b010） | `FRAME_CONT` | `delta \| 2` | `(char *)f - (ftsz & ~7)` | 元方法续体、`lj_cont_hook`、`lj_cont_stitch`、`LJ_CONT_FFI_CALLBACK` |
 | 3（0b011） | `FRAME_VARG` | `delta \| 3` | `(char *)f - (ftsz & ~7)` | 变参 Lua 函数在形参前插入的实参边界帧 |
-| 4（0b100） | `FRAME_LUAP` | 调用方 `PC \| 4` | `f - (1 + LJ_FR2 + bc_a(pc[-1]))` | 预留带 `FRAME_P` 位 Lua 帧 |
+| 4（0b100） | `FRAME_LUAP` | 调用方 `PC`（`PC % 8 == 4`） | `f - (1 + LJ_FR2 + bc_a(pc[-1]))` | 常规 Lua → Lua 调用中 `PC` 落在 4 B 奇数对齐地址（bit 2 自然为 1）的普通 Lua 帧 |
 | 5（0b101） | `FRAME_CP` | `delta \| 5` | `(char *)f - (ftsz & ~7)` | `lua_pcall`/`lua_cpcall`、`lj_vm_resume`、`__gc` 终结器 |
 | 6（0b110） | `FRAME_PCALL` | `delta \| 6` | `(char *)f - (ftsz & ~7)` | 汇编 Fast Function `pcall`/`xpcall`（无活动 Hook） |
 | 7（0b111） | `FRAME_PCALLH` | `delta \| 7` | `(char *)f - (ftsz & ~7)` | 汇编 Fast Function `pcall`/`xpcall`（`HOOK_ACTIVE` 已置位） |
@@ -131,8 +131,8 @@ PUC-Rio Lua 5.1 另辟平行 `CallInfo` 数组存放调用元数据 [[24]](https
 
 | 架构与展开模式 | `CFRAME_SIZE` | `CFRAME_SIZE_JIT` | `PREV` / `PC` / `L` / `ERRF` / `NRES`（B） | 硬件寄存器保存构成（`calc/07.py` 核验） |
 |---|---|---|---|---|
-| x86-64 POSIX（EXT / `!NO_UNWIND`） | 80 B | 96 B | 32 / 24 / 16 / 12 / 8 | 4 GPR（`rbp,rbx,r15,r14`）32 B + 40 B 局域 + 8 B 返回址；JIT 增存 `r12,r13`（+16 B） |
-| x86-64 POSIX（INT / `NO_UNWIND`） | 96 B | 112 B | 32 / 24 / 16 / 12 / 8 | 6 GPR（全量 callee-save，多压 `r12,r13`）48 B + 40 B + 8 B |
+| x86-64 POSIX（`!LJ_NO_UNWIND`，默认 EXT） | 80 B | 96 B | 32 / 24 / 16 / 12 / 8 | 4 GPR（`rbp,rbx,r15,r14`）32 B + 40 B 局域 + 8 B 返回址；JIT 增存 `r12,r13`（+16 B） |
+| x86-64 POSIX（`LJ_NO_UNWIND`，`-DLUAJIT_NO_UNWIND`） | 96 B | 112 B | 32 / 24 / 16 / 12 / 8 | 6 GPR（全量 callee-save，多压 `r12,r13`）48 B + 40 B + 8 B |
 | x86-64 Win64（GC64，SEH） | 80 B | 256 B | 104 / 96 / 88 / 84 / 80 | 复用调用方 32 B 影子区存 `PREV..NRES`；JIT 增存 9×16 B XMM + 4 GPR（+176 B） |
 | ARM64 AAPCS64（POSIX/macOS） | 208 B | 208 B | 0 / 8 / 16 / 36 / 40 | `fp/lr` 16 B + `x19..x28` 80 B + `d8..d15` 64 B + 48 B 局域 |
 | x86-32 POSIX / Win32 | 48 B / 64 B | 48 B / 64 B | POSIX 52/24/48/60/56；Win32 68/24/64/76/72 | Win32 偏移 36 B 增设 `CFRAME_OFS_SEH` 链入 `fs:[0]` |
@@ -210,7 +210,7 @@ Lua 侧调用 `pcall(f, ...)` 或 `xpcall(f, errf, ...)` 时，若像 Lua 5.1 �
 #endif
 ```
 
-因此 Linux x86-64/ARM64、macOS x86-64/ARM64 与 Windows x64/ARM64 默认同开 `LJ_UNWIND_EXT=1` 与 `LJ_UNWIND_JIT=1`；仅传 `-DLUAJIT_UNWIND_INTERNAL` 或面向无展开表嵌入式目标才退回内部展开（INT）。因外部展开器按 `.eh_frame` 恢复中间帧 callee-save 寄存器，x86-64 POSIX `saveregs` 不必再存 `r12`/`r13`，`CFRAME_SIZE` 从 INT 的 96 B 缩至 EXT 的 80 B（每次入 VM 省 16 B）。
+因此 Linux x86-64/ARM64、macOS x86-64/ARM64 与 Windows x64/ARM64 默认同开 `LJ_UNWIND_EXT=1` 与 `LJ_UNWIND_JIT=1`；仅传 `-DLUAJIT_NO_UNWIND`（x86-64 禁用外部展开必须走此宏，单独传 `-DLUAJIT_UNWIND_INTERNAL` 会在 `src/lj_err.c:492` 触发编译期 `#error`）、在非 x64 目标传 `-DLUAJIT_UNWIND_INTERNAL`，或面向无展开表嵌入式目标才退回内部展开（INT）。在 `!LJ_NO_UNWIND` 启用外部展开时，展开器按 `.eh_frame` 恢复中间帧 callee-save 寄存器，x86-64 POSIX `saveregs` 不必再存 `r12`/`r13`，`CFRAME_SIZE` 从 `LJ_NO_UNWIND` 下的 96 B 缩至 80 B（每次入 VM 省 16 B）。
 
 ### 3.2 POSIX/macOS DWARF2 两阶段展开：`lj_err_unwind_dwarf` 全链路
 
@@ -244,7 +244,7 @@ LuaJIT 官网将其虚拟机称作「完全可恢复虚拟机（Fully Resumable 
 PUC-Rio Lua 5.1 在 `ldo.c` 靠 `L->nCcalls > L->baseCcalls` 拦截跨 C 挂起；LuaJIT 2.1 在 `src/lj_api.c:1183-1227` 将判定浓缩为单比特 `cframe_canyield(L->cframe)`（`(intptr_t)cf & CFRAME_RESUME`）：
 
 ```c
-/* LuaJIT/src/lj_api.c:1183-1204 */
+/* LuaJIT/src/lj_api.c:1183-1227（节选） */
 LUA_API int lua_isyieldable(lua_State *L)
 {
   return cframe_canyield(L->cframe);
@@ -335,7 +335,7 @@ LUA_API int lua_yield(lua_State *L, int nresults)
 - [ ] **审计链接进 LuaJIT 的全部 C 扩展均带展开表**：Linux 用 `readelf -S <lib.so> | grep eh_frame`、macOS 用 `otool -l <lib.dylib> | grep __unwind_info` 核验；可能回调 Lua 或透传错误的 C 编译参数均含 `-funwind-tables`（或 `-fexceptions`），不混入 `-fno-asynchronous-unwind-tables`。
 - [ ] **CI 保留 `-DLUA_USE_ASSERT -DLUA_USE_APICHECK` 跑集成测试**：借启动期 `lj_err_verify()` 校验 `lj_err_throw` 的 FDE，并在测试期拦截负索引越界、Lua 帧读 `LUA_ENVIRONINDEX` 及误写 `niltv`。
 - [ ] **隔离 FFI 调用的 C++ 库异常边界**：鉴于 `err_unwind_jit()` 尚不支持 FFI Trace 上 C++ 异常互操作，暴露给 `ffi.C`/`ffi.load` 的 C++ 函数均套 `extern "C"` 并以 `try/catch` 转错误码返回。
-- [ ] **INT 模式下明确 `LUAJIT_MODE_WRAPCFUNC` 单向边界**：使用 `-DLUAJIT_UNWIND_INTERNAL` 时，C++ 宿主可挂 `WRAPCFUNC` 捕 C++ 异常转 Lua 错误，但调 `lua_call`/`lua_error` 前须手动释放局部锁与句柄。
+- [ ] **INT 模式下明确 `LUAJIT_MODE_WRAPCFUNC` 单向边界**：在 `-DLUAJIT_NO_UNWIND`（x86-64）或 `-DLUAJIT_UNWIND_INTERNAL`（非 x64）关闭外部展开时，C++ 宿主可挂 `WRAPCFUNC` 捕 C++ 异常转 Lua 错误，但调 `lua_call`/`lua_error` 前须手动释放局部锁与句柄。
 - [ ] **核查 C 扩展循环压栈前的 `luaL_checkstack` 预检**：单次压栈超 `LUA_MINSTACK`（20）槽前调 `luaL_checkstack(L, n, "reason")`，且不在可能触发 `resizestack` 的 API 后解引用旧槽指针。
 - [ ] **审查 `LUA_GLOBALSINDEX`、`LUA_ENVIRONINDEX` 与 C Upvalue 读写**：不同时缓存两次 `index2adr` 对前两者的指针（共用 `G(L)->tmptv` 会互覆）；写闭包环境或 C Upvalue 走 `lua_replace`/`lua_copy` 确保触发 `lj_gc_barrier`。
 - [ ] **巡检热路径 `pcall(error)` 控制流反模式**：结合 `jit.v` 与火焰图检索 `_Unwind_RaiseException`/`lj_err_run` 热点，将参数错、限流、未命中等高频失败改写为 `return nil, err`。

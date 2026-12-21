@@ -1,7 +1,7 @@
 {
   "type": "quorum_ring",
   "title": "resty.core 子模块与 FFI 导出层的职责归属",
-  "subtitle": "lua-nginx-module v0.10.31 在 VM 启动期强制 require('resty.core')，覆盖 18 个 HTTP 子模块与 198 处裸 C 符号",
+  "subtitle": "lua-nginx-module v0.10.31 在 VM 启动期强制 require('resty.core')，覆盖 18 个 HTTP 子模块与 182 处裸 C 符号",
   "badge": "架构归属图",
   "width": 1220,
   "body_height": 540,
@@ -37,5 +37,5 @@
       "tone": "red"
     }
   ],
-  "note": "来源：lua-nginx-module v0.10.31 src/*.c（198 处 ngx_http_lua_ffi_*）与 lua-resty-core lib/resty/core.lua。"
+  "note": "来源：lua-nginx-module v0.10.31 src/*.c（182 处 ngx_http_lua_ffi_*）与 lua-resty-core lib/resty/core.lua。"
 }

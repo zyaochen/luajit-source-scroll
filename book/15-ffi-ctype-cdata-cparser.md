@@ -51,9 +51,9 @@ typedef struct CTState {
 } CTState;
 ```
 
-两处细节影响生产排障：`ctype_cts(L)` 每次进入 FFI API 都会刷新 `cts->L = L;`（短命协程退出后的悬空 `cts->L` 风险见 [LJT-13](./13-incremental-tricolor-gc-barriers.md)）；对照上游与 `openresty/luajit2` 全部 11 个 FFI 文件，唯一差异落在 `src/lj_ctype.h:156`——上游 `CCALL_MAX_FPR = 8` 令 LP64 下 `sizeof(CCallback) = 168` B、`sizeof(CTState) = 464` B，而 `openresty/luajit2` 将 `CCALL_MAX_FPR` 扩至 14，使两结构体分别为 216 B 与 512 B [[18]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_ctype.h)。
+两处细节影响生产排障：`ctype_cts(L)` 每次进入 FFI API 都会刷新 `cts->L = L;`（短命协程退出后的悬空 `cts->L` 风险见 [LJT-13](./13-incremental-tricolor-gc-barriers.md)）；对照上游与 `openresty/luajit2` 本文涉及的 11 个类型与解析核心文件（不含另因 PPC64/s390x 存在差异的 `lj_ccall.{h,c}` 与 `lj_ccallback.c`），唯一差异落在 `src/lj_ctype.h:156`——上游 `CCALL_MAX_FPR = 8` 令 LP64 下 `sizeof(CCallback) = 168` B、`sizeof(CTState) = 464` B，而 `openresty/luajit2` 为兼容 PPC64 将 `CCALL_MAX_FPR` 扩至 14，使两结构体分别为 216 B 与 512 B [[18]](https://github.com/openresty/luajit2/blob/v2.1-20261117/src/lj_ctype.h)。
 
-`lj_ctype_init` 按 `CTTYPETAB_MIN = 128` 分配初始数组，再从 408 B 静态压缩表 `lj_ctype_typeinfo[]`（6 位有符号尺寸 `sz` 暂存于 `info` bits 15..10，加载时算术右移解包）展开 x86-64/ARM64 上 `CTTYPEINFO_NUM = 102` 条预置项（PowerPC 多 1 条 `CTID_LINT32`）：25 条内建基型（`CTID_NONE = 0` 哨兵至 `CTID_CTYPEID = 24`，含 8..128 位整/浮点/复数/常用指针）、19 条标准 `typedef`（`size_t`/`ptrdiff_t`/`int8_t`..`uint128_t`/`intptr_t`/`ssize_t`/`va_list`）以及 58 条直接复用 `CT_KW` 槽位的 C/GCC/MSVC 关键字（省去独立词法关键字表，一次 `lj_ctype_getname` 即可分辨关键字、`typedef` 与普通标识符）。
+`lj_ctype_init` 按 `CTTYPETAB_MIN = 128` 分配初始数组，再从 412 B 静态压缩表 `lj_ctype_typeinfo[]`（102 项有效数据共 408 B 外加 1 项末尾 `0` 哨兵；6 位有符号尺寸 `sz` 暂存于 `info` bits 15..10，加载时算术右移解包）展开 x86-64/ARM64 上 `CTTYPEINFO_NUM = 102` 条预置项（PowerPC 多 1 条 `CTID_LINT32`）：25 条内建基型（`CTID_NONE = 0` 哨兵至 `CTID_CTYPEID = 24`，含 8..128 位整/浮点/复数/常用指针）、19 条标准 `typedef`（`size_t`/`ptrdiff_t`/`int8_t`..`uint128_t`/`intptr_t`/`ssize_t`/`va_list`）以及 58 条直接复用 `CT_KW` 槽位的 C/GCC/MSVC 关键字（省去独立词法关键字表，一次 `lj_ctype_getname` 即可分辨关键字、`typedef` 与普通标识符）。
 
 初始化后 `cts->top = 102`，后续 `lj_mem_growvec` 按 2 的幂阶梯扩容（128 → … → 65,536，最多 9 次重分配），硬顶锁在 `CTID_MAX = 65536`，干净 VM 剩余可用槽位为 $`65{,}536 - 102 = 65{,}434`$。
 
@@ -97,7 +97,7 @@ LP64 GC64 下单条 `CType` 占 24 B（初始 128 槽 3.00 KiB，打满 65,536 �
 - **互斥标志位复用**：bits 27..20 按类型号复用（如 `0x08000000u` 对数值是 `CTF_BOOL`、对数组是 `CTF_VECTOR`；`0x00800000u` 分别是 `CTF_UNSIGNED`/`CTF_REF`/`CTF_UNION`/`CTF_VARARG`），所有判定宏均先验 `CTMASK_NUM`。
 - **对齐存 4 位指数**：`CTMASK_ALIGN = 15` 存 $`\log_2(\text{align})`$，解码为 `1u << ctype_align(info)`，覆盖 1 B 到 32 KiB。
 - **`CT_ATTRIB` 包装链**：结构体与枚举按名义唯一，加 `const` 或 `aligned` 时串接 `CTA_QUAL`/`CTA_ALIGN`/`CTA_SUBTYPE`/`CTA_REDIR` 节点；`ctype_raw()` 沿链剥离属性，`lj_ctype_info()`（`src/lj_ctype.c:325-349`）则汇总限定符与最外层对齐。
-- **位域 24 位封顶 32 位容器**：`CT_BITFIELD` 直接在 bits 22..0 存入 `csz`(7b)、`bsz`(7b)、`pos`(7b) 并硬锁 `CTBSZ_MAX = 32`，这是 LuaJIT 2.x 拒绝 64 位位域与 64 位枚举的物理根源。
+- **位域与枚举的 32 位上限**：`CT_BITFIELD` 在低 23 位（bits 22..0，bit 23 归 `CTF_UNSIGNED`）分三字节存入 7 位 `csz`（bits 22..16）、`bsz`（bits 14..8）与 `pos`（bits 6..0），源码显式硬锁 `CTBSZ_MAX = 32` 且 `lj_cconv_tv_bf` 仅支持 1/2/4 B 容器，令 2.x 不支持 64 位位域；而 64 位枚举受限于 `CT_CONSTVAL` 与 `CPValue` 的 32 位 `size`/`i32` 字段。
 
 ![CType扁平数组与32位info字段实现紧凑无指针编码](assets/15-ffi-ctype-cdata-cparser/fig-02.svg)
 
@@ -119,7 +119,7 @@ LP64 GC64 下单条 `CType` 占 24 B（初始 128 槽 3.00 KiB，打满 65,536 �
 
 ## 2. 手写递归下降 C 声明解析器：`lj_cparse.c` 的能力边界与隐性陷阱
 
-`src/lj_cparse.c`（1,935 行）是一台手写单趟递归下降 C 声明解析器 [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_cparse.c)。文件注释开宗明义：它不是校验型解析器，仅保证对合规 C 声明产出精确类型，对部分非法语法可能照单全收，以此换取极小体积与极低解析延迟。
+`src/lj_cparse.c`（1,934 行）是一台手写单趟递归下降 C 声明解析器 [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_cparse.c)。文件注释开宗明义：它不是校验型解析器，仅保证对合规 C 声明产出精确类型，对部分非法语法可能照单全收，以此换取极小体积与极低解析延迟。
 
 ### 2.1 `CPState`、`CPDecl` 声明栈与单次解析的原子回滚
 
@@ -427,7 +427,7 @@ for i = 1, 40000 do
 end
 ```
 
-对照具名结构体 `ffi.new("P*")` 完全不泄漏，根因直指 `cp_decl_intern`（`src/lj_cparse.c:886`）：`typedef void (cb)();` 定义的是 C 函数类型而非函数指针，按 C 语义每次引用都代表独立新函数，因此无条件调用 `lj_ctype_new` 分配全新匿名 `CT_FUNC` ID；随后的 `*` 因指向新 ID 导致 `lj_ctype_intern` 驻留未命中，再漏第 2 槽；`pp:free()` 只归还 `CCallback` 蹦床槽，不回收 `CTState->tab`。在预载约 458 项的环境里第 32,539 次即撞上 65,536 上限（干净 `b82d612fe6` VM 占 104 槽，在第 32,716 次溢出）并抛 `table overflow`。
+对照具名结构体 `ffi.new("P*")` 完全不泄漏，根因直指 `cp_decl_intern`（`src/lj_cparse.c:886`）：`typedef void (cb)();` 定义的是 C 函数类型而非函数指针，按 C 语义每次引用都代表独立新函数，因此无条件调用 `lj_ctype_new` 分配全新匿名 `CT_FUNC` ID；随后的 `*` 因指向新 ID 导致 `lj_ctype_intern` 驻留未命中，再漏第 2 槽；`pp:free()` 只归还 `CCallback` 蹦床槽，不回收 `CTState->tab`。在预载约 459–460 项的环境里第 32,539 次即撞上 65,536 上限（干净 `b82d612fe6` VM 占 104 槽，满额跑完 32,716 轮后于第 32,717 次溢出）并抛 `table overflow`。
 
 修复与防线：回调别名一律声明为函数指针 `typedef void (*cb)();`，并在模块顶层缓存 `local cb_t = ffi.typeof("cb")`，热路径绝不传声明字符串给 `ffi.cast`/`ffi.new`。
 

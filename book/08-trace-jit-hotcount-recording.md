@@ -262,7 +262,7 @@ static TRef rec_call_specialize(jit_State *J, GCfunc *fn, TRef tr)
 | `BC_FUNCF` | `BC_JFUNCF`（`+2`） | `traceno` | 栈检后直跳函数根迹；挂入 `pt->trace` 链表 |
 | `BC_ITERN` / `BC_RET*` | `BC_JLOOP`（全指令覆写） | `A=snap[0].nslots, D=traceno` | `pairs` 与下递归借 `BC_JLOOP` 进入；挂入 `pt->trace` 链表 |
 
-连带改写 `BC_FORI → BC_JFORI` 让后续进入数值循环在第 1 趟就由 `vm_x64.dasc:4601-4605` 读出 `traceno` 直落 `=>BC_JLOOP`。`BC_JLOOP`（`vm_x64.dasc:4749-4783`）查 `J->trace[RD]->mcode`，同步 `g->jit_base` 与 `g->tmpbuf.L`，压栈保存机器码专用 callee-save 寄存器（POSIX x64 为 `r12`/`r13`，Win64 含 `r12..r15` 与 `xmm6..xmm15`），随即 `jmp RD` 直入机器码。`trace_save()` 将 `GCtrace`、IR、快照头与映射压缩拷入一块紧凑堆内存（`calc/08.py`：120 IR + 24 K + 18 快照 + 140 映射的典型 Trace 仅 2,056 B，1,000 条 2,007.8 KiB，8,000 条 15.69 MiB）。
+连带改写 `BC_FORI → BC_JFORI` 让后续进入数值循环在第 1 趟就由 `vm_x64.dasc:4601-4605` 读出 `traceno` 直落 `=>BC_JLOOP`。`BC_JLOOP`（`vm_x64.dasc:4749-4783`）查 `J->trace[RD]->mcode`，同步 `g->jit_base` 与 `g->tmpbuf.L`，压栈保存机器码专用 callee-save 寄存器（POSIX x64 为 `r12`/`r13`，Win64 含 `r12..r15` 与 `xmm6..xmm15`），随即 `jmp RD` 直入机器码。`trace_save()` 将 `GCtrace`、IR、快照头与映射压缩拷入一块紧凑堆内存（默认 LP64 GC64 下 `sizeof(GCtrace)` 为 120 B 且天然 8 B 对齐，120 IR + 24 K + 18 快照 + 140 映射的典型 Trace 仅 2,048 B，1,000 条 2,000.0 KiB，8,000 条 15.63 MiB）。
 
 ### 4.2 Side Trace 成长、`lj_asm_patchexit` 与 Trace Tree 止损
 
@@ -334,7 +334,7 @@ jmp ->cont_nop
 | 根迹展开内循环 IR 上限（`lj_record.c:650`） | 24 | 100 | 4.17×，允许外层热循环展开稍大短内循环 |
 | JIT 退避 PRNG（`lj_jit.h:521`） | 复用 `g->prng` | 独立 `J->prng` | 隔离退避抖动与全局运行时随机数状态 |
 
-8,000 条满载约占 15.69 MiB 元数据与 11–40 MiB MCode（受 x64 32 位跳转距离约束，见 [LJT-11](./11-linear-scan-regalloc-mcode.md)），容器内存紧张或高 Worker 密度场景可结合 `jit.v` 实测稳态 Trace 数按需收敛。
+8,000 条满载约占 15.63 MiB 元数据与 11–40 MiB MCode（受 x64 32 位跳转距离约束，见 [LJT-11](./11-linear-scan-regalloc-mcode.md)），容器内存紧张或高 Worker 密度场景可结合 `jit.v` 实测稳态 Trace 数按需收敛。
 
 ---
 

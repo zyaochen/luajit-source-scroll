@@ -4,10 +4,10 @@
 
 ## 导读 · 先给结论
 
-[LJT-20](./20-openresty-lua-resty-core-ffi.md) 拆解了 `lua-resty-core` 如何借 198 处裸 FFI ABI、PCRE2 JIT 与零拷贝缓冲将单次 Nginx 交互焊回原生机器码。决定大型 API 网关单机上限与尾延迟的还有两层约束：虚拟机分支本身的配额与宿主嵌入接口，以及网关热路径的路由结构、对象池、热加载与多 Worker 隔离代价。对照上游 `LuaJIT/LuaJIT`（`b82d612fe6`）、`openresty/luajit2`（`v2.1-20261117`）、`lua-nginx-module`（`v0.10.31`）与 Kong/APISIX/Pingora 一手源码及 `calc/21.py`，核心结论如下：
+[LJT-20](./20-openresty-lua-resty-core-ffi.md) 拆解了 `lua-resty-core` 如何借 182 个裸 FFI ABI、PCRE2 JIT 与零拷贝缓冲将单次 Nginx 交互焊回原生机器码。决定大型 API 网关单机上限与尾延迟的还有两层约束：虚拟机分支本身的配额与宿主嵌入接口，以及网关热路径的路由结构、对象池、热加载与多 Worker 隔离代价。对照上游 `LuaJIT/LuaJIT`（`b82d612fe6`）、`openresty/luajit2`（`v2.1-20261117`）、`lua-nginx-module`（`v0.10.31`）与 Kong/APISIX/Pingora 一手源码及 `calc/21.py`，核心结论如下：
 
 - **`openresty/luajit2` 面向大型网关扩容核心阈值**：`maxtrace` 扩至 8,000（8 倍）、`maxrecord` 扩至 16,000（4 倍）、`maxmcode` 扩至 40,960 KiB（20 倍）、`LJ_MAX_UPVAL` 扩至 120（2 倍）、循环展开 IR 差值扩至 100（4.17 倍），默认启用 `-g` 并保留 `saved_jit_base` 与 `jit.prngstate`；SSE4.2 CRC32 字符串哈希在 CVE-2024-39702 后已于 `lj_str_hash.c:303` 用 `if (0)` 关停回归上游抗碰撞策略。
-- **`thread.exdata` 与 `lua_resetthread` 消除协程建表税**：GC64 下 `lua_State` 尾部仅增 16 B（96 B → 112 B，偏移 96 存 `r`、104 存 `coctx`），配 1,024 槽协程回收池（504.0 KiB/Worker），稳态跳过每请求 664 B 协程/栈/私有 `_G`/元表分配，并以 `IR_LREF` + `IR_FLOAD` + `IR_CNEWI` 编译为单条加载指令。
+- **`thread.exdata` 与 `lua_resetthread` 消除协程建表税**：GC64 下 `lua_State` 尾部仅增 16 B（96 B → 112 B，偏移 96 存 `r`、104 存 `coctx`），配 1,024 槽协程回收池（496.0 KiB/Worker），稳态跳过每请求 656 B 协程/栈/私有 `_G`/元表分配，并以 `IR_LREF` + `IR_FLOAD` + `IR_CNEWI` 编译为单条加载指令。
 - **`table.*` 专属扩展自带编译器契约**：上游 2.1 已含 `table.new`/`clear`，分支独占 `clone`/`isarray`/`nkeys`/`isempty` 并均可 JIT；`isarray`/`isempty` 发布尔 Guard（多态会 Side Exit），无 Guard 的 `nkeys`/`clone` 靠 `lj_opt_mem.c:379-381` DSE 屏障防 `IR_HSTORE` 被误删（`#147` / PR `#148`）。
 - **网关热路径由对象池、FFI 路由与 L1 无锁读组成**：`tablepool` 以 200 槽复用 + `table.clear` 压平分配率（50,000 req/s 均表省 68.66 MiB/s），借 20,000 次归还冲刷防 96.06 KiB 异常表毒化（200 槽最坏 18.76 MiB）；路由演进至 APISIX C `rax.c` FFI 与 Kong Rust `atc-router` 增量引擎（重载 P99 从 1.5 s 压至 0.1 s，快 15 倍）。
 - **混合下沉与原生重构各有前提**：16 Worker 80,000 req/s 示意算例中，优化后单请求分配从 3,600 B 降至 120 B（30 倍）、CPU 从 125.00 us 降至 31.10 us（4.02 倍）；但 64 核下 85 MiB/Worker 副本达 5.31 GiB、连接池达 40,960 槽且不可跨进程借用，驱动 Cloudflare 以 Rust 多线程 Pingora 降低约 70% CPU 与 67% 内存。
@@ -161,7 +161,7 @@ LUA_API void lua_resetthread(lua_State *L, lua_State *th)
 }
 ```
 
-配合 `lua-nginx-module` 默认的 `lua_thread_cache_max_entries = 1024`（`ngx_http_lua_module.c:1194`）[[16]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_module.c)，`ngx_http_lua_new_thread` / `free_thread` 借双向链表实现 $`O(1)`$ 借还。按 `calc/21.py` 核算：非 OpenResty 旧路径单请求需分配 `lua_State`（96 B）+ 初始 49 槽栈（`40 + 1 + 8` 槽 × 8 B = 392 B）+ 私有 `_G` 与元表（2 × 88 B = 176 B）共 664 B（5,000 req/s 造 3.17 MiB/s 垃圾并伴随 `luaL_ref`/`unref`）；而 1,024 槽协程池常规栈仅常驻 504.0 KiB/Worker，稳态命中分配 0 B。需留意 `README.md:279-280` 边界：重置只清槽不缩深栈 [[1]](https://github.com/openresty/luajit2/blob/v2.1-20261117/README.md)，偶发深递归撑大的栈每次归还都会遍历清零直至 GC 触发 `lj_state_shrinkstack`。启动期 `ngx_http_lua_module.c:998-1026` 会强检 `OPENRESTY_LUAJIT`、`HAVE_LUA_RESETTHREAD` 与 `HAVE_LUA_EXDATA2`，误链上游 `libluajit.so` 即输出 `ALERT` 告警 [[16]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_module.c)。
+配合 `lua-nginx-module` 默认的 `lua_thread_cache_max_entries = 1024`（`ngx_http_lua_module.c:1194`）[[16]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_module.c)，`ngx_http_lua_new_thread` / `free_thread` 借双向链表实现 $`O(1)`$ 借还。按 GC64 布局核算：非 OpenResty 旧路径单请求需分配 `lua_State`（96 B）+ 初始 48 槽栈（`40 + 8` 槽 × 8 B = 384 B）+ 私有 `_G` 与元表（2 × 88 B = 176 B）共 656 B（5,000 req/s 造 3.13 MiB/s 垃圾并伴随 `luaL_ref`/`unref`）；而 1,024 槽协程池常规栈仅常驻 496.0 KiB/Worker（与 [LJT-18](./18-openresty-light-threads-cosocket.md) 一致），稳态命中分配 0 B。需留意 `README.md:279-280` 边界：重置只清槽不缩深栈 [[1]](https://github.com/openresty/luajit2/blob/v2.1-20261117/README.md)，偶发深递归撑大的栈每次归还都会遍历清零直至 GC 触发 `lj_state_shrinkstack`。启动期 `ngx_http_lua_module.c:998-1026` 会强检 `OPENRESTY_LUAJIT`、`HAVE_LUA_RESETTHREAD` 与 `HAVE_LUA_EXDATA2`，误链上游 `libluajit.so` 即输出 `ALERT` 告警 [[16]](https://github.com/openresty/lua-nginx-module/blob/v0.10.31/src/ngx_http_lua_module.c)。
 
 ### 1.4 字符串哈希的 SSE4.2 试探与回归上游抗碰撞策略
 
@@ -191,7 +191,7 @@ void str_hash_init_sse42(void)
 
 ### 2.1 `tablepool` 对象池：`table.clear` 压平分配率与两万次防毒化冲刷
 
-LuaJIT 的 `table.clear(t)`（`lj_tab_clear`）只将 `array` 与 `node` 槽位置 `nil` 并清元方法缓存，完整保留已分配的底层数组与哈希内存块（[LJT-03](./03-gctab-array-hash-brent.md)）。`openresty/lua-tablepool`（`lib/tablepool.lua` 全文件 71 行）借此压平 GC 分配率，同时用定期全池冲刷化解内存毒化（Pool Poisoning）[[18]](https://github.com/openresty/lua-tablepool/blob/master/lib/tablepool.lua)：
+LuaJIT 的 `table.clear(t)`（`lj_tab_clear`）只将 `array` 与 `node` 槽位置 `nil` 并清元方法缓存，完整保留已分配的底层数组与哈希内存块（[LJT-03](./03-gctab-array-hash-brent.md)）。`openresty/lua-tablepool`（`lib/tablepool.lua` 全文件 77 行）借此压平 GC 分配率，同时用定期全池冲刷化解内存毒化（Pool Poisoning）[[18]](https://github.com/openresty/lua-tablepool/blob/master/lib/tablepool.lua)：
 
 ```lua
 -- openresty/lua-tablepool lib/tablepool.lua 核心逻辑节选
@@ -268,7 +268,7 @@ Lua 绑定层 `router.lua` 复用 `resty.core.base` 4,096 B `get_string_buf` 接
 [LJT-19](./19-openresty-shdict-lrucache-locks.md) 剖析了 `ngx.shared.DICT` 的红黑树、slab 与自旋锁争用。Kong 与 APISIX 均采用「L1 Worker 私有 `resty.lrucache` + L2 `shdict` + `resty.lock`」分层：
 
 - **Kong `kong/cache/init.lua`（`resty.mlcache`）**：按单条 1,024 B、单 Worker 500 MiB 预算设 `LRU_SIZE = 5e5`（500,000 条精确折合 488.28 MiB，`calc/21.py`）[[22]](https://github.com/Kong/kong/blob/master/kong/cache/init.lua)；独立 `shm_name .. "_miss"` 词典隔离负向缓存；L2 序列化采用 `string.buffer.encode`，借 `worker_events` 与 `cluster_events` 广播精准失效各 Worker 本地 L1。
-- **Apache APISIX `apisix/core/lrucache.lua`（版本戳 + 异步陈旧兜底）**：每次读取比对 `obj.ver == version` 自动感知配置推进 [[23]](https://github.com/apache/apisix/blob/master/apisix/core/lrucache.lua)；条目过期且开启 `refresh_stale` 时立刻返回 `stale_obj` 零等待，后台定时器加 `lrucache-lock` 上的 `resty.lock` 异步刷新；源码第 59–77 行将 `stale_obj_pool`、`refreshing_pool` 等 6 张全局登记表设为弱键表（`__mode = "k"`）防旧 `lru_obj` 泄漏（全局默认 1,024 槽 / 3,600 s，插件 8 槽 / 300 s）。
+- **Apache APISIX `apisix/core/lrucache.lua`（版本戳 + 异步陈旧兜底）**：每次读取比对 `obj.ver == version` 自动感知配置推进 [[23]](https://github.com/apache/apisix/blob/master/apisix/core/lrucache.lua)；条目过期且开启 `refresh_stale` 时立刻返回 `stale_obj` 零等待，后台定时器加 `lrucache-lock` 上的 `resty.lock` 异步刷新；源码第 57–74 行将 `stale_obj_pool`、`refreshing_pool` 等 6 张全局登记表设为弱键表（`__mode = "k"`）防旧 `lru_obj` 泄漏（全局默认 1,024 槽 / 3,600 s，插件 8 槽 / 300 s）。
 
 ![L1 lrucache 无锁读与路由版本热切换时序](assets/21-openresty-luajit2-extensions-kong-apisix/fig-06.svg)
 
@@ -395,9 +395,9 @@ PR `#160`（v2.9.3）改为先在无 `yield` 的紧凑循环里走完 `self.tree
 
 | 指标维度 | 改造前（基线态） | 改造后（目标态） | 变化倍率 / 机制来源 |
 |---|---|---|---|
-| 单请求协程创建分配 | 664 B | 0 B | 省 `lua_State` 96 B + 49 槽栈 392 B + 私有 `_G`/MT 176 B |
+| 单请求协程创建分配 | 656 B | 0 B | 省 `lua_State` 96 B + 48 槽栈 384 B + 私有 `_G`/MT 176 B |
 | 单请求临时表分配（5 张均表） | 1,440 B | 14 B | `tablepool` 99% 命中（单表 4 数组 + 8 哈希槽 = 288 B） |
-| 其余临时串/元数据分配 | 1,496 B | 106 B | 去每请求 `cjson`/正则捕获表与动态拼接 |
+| 其余临时串/元数据分配 | 1,504 B | 106 B | 去每请求 `cjson`/正则捕获表与动态拼接 |
 | 单请求总堆分配 | 3,600 B | 120 B | 降低 30.0 倍 |
 | 单 Worker 分配速率（5,000 req/s） | 17.17 MiB/s | 0.57 MiB/s | 增量 GC 步进频次与写屏障负载同步塌缩 |
 | 16 Worker 集群总分配速率 | 0.268 GiB/s | 0.0089 GiB/s | 整机内存带宽与缓存污染同步缓解 |
@@ -420,7 +420,7 @@ PR `#160`（v2.9.3）改为先在无 `yield` 的紧凑循环里走完 `self.tree
 
 - [ ] **核验运行时链接 `openresty/luajit2` 与三枚核心宏**：检查 `error.log` 无 `not OpenResty's` / `missing lua_resetthread` / `missing exdata2` 告警，`init_worker` 探针确认 `thread.exdata` 与 `table.nkeys` 可加载。
 - [ ] **确认 GC64 与 JIT 配额基线**：核对 `ffi.abi("gc64") == true`，大网关保证 `maxtrace >= 8000`、`maxmcode >= 40960` KiB、`maxrecord >= 16000`，防范 `MCode` 全量刷新锯齿。
-- [ ] **按并发水位校准 `lua_thread_cache_max_entries`**：默认 1,024 槽（504.0 KiB/Worker）；并发轻线程超 1,024 时调至 2,048–4,096，避免在复用协程深递归致大栈不缩。
+- [ ] **按并发水位校准 `lua_thread_cache_max_entries`**：默认 1,024 槽（496.0 KiB/Worker）；并发轻线程超 1,024 时调至 2,048–4,096，避免在复用协程深递归致大栈不缩。
 - [ ] **审计 `table.isarray` / `table.isempty` 单态性**：排查公共函数在同一调用点交替传入真假两种表触发 Guard Side Exit；JSON 密集数组校验联合 `#t == table.nkeys(t)`。
 - [ ] **核对 `openresty/luajit2` 补丁基线**：确认已含 PR `#148`（DSE 屏障）、`dc397b66e6`（关停 SSE4.2 防 CVE-2024-39702）与 `ba1626825f`（`table.clone` 模板哨兵修复），并追踪上游同步进度。
 - [ ] **建立 `tablepool` 生命周期与标签隔离**：按请求阶段成对 `fetch`/`release`，杜绝表逃逸至 `ngx.timer` 与重复归还；小表与千键大表分拆独立 `tag`，观测 20,000 次冲刷后 RSS 稳态。
@@ -440,7 +440,7 @@ PR `#160`（v2.9.3）改为先在无 `yield` 的紧凑循环里走完 `self.tree
 - [LJT-12｜NYI 字节码、Trace Abort 与 JIT 调优](./12-nyis-trace-aborts-jit-tuning.md)：`pairs()` 黑名单退化与 Kong 3.6 `BC_FNEW` 事故。
 - [LJT-16｜FFI C 调用 ABI 与 JIT 内联](./16-ffi-ccall-callbacks-jit-inlining.md)：C/Rust FFI 内联原生指令与跨界封箱成本。
 - [LJT-19｜ngx.shared.DICT 锁与 resty.lrucache](./19-openresty-shdict-lrucache-locks.md)：L1 无锁读与 L2 共享词典自旋锁模型。
-- [LJT-20｜lua-resty-core FFI、PCRE2 JIT 与零拷贝缓冲](./20-openresty-lua-resty-core-ffi.md)：198 处裸 FFI ABI、4 KiB 复用缓冲与 PCRE2 护栏。
+- [LJT-20｜lua-resty-core FFI、PCRE2 JIT 与零拷贝缓冲](./20-openresty-lua-resty-core-ffi.md)：182 个裸 FFI ABI、4 KiB 复用缓冲与 PCRE2 护栏。
 - [LJT-22｜jit.v / jit.dump、lj_profile 与 eBPF 排障](./22-jit-v-dump-profile-systemtap-ebpf.md)：`jit.v`、`jit.p`、SystemTap 与 eBPF 线上剖析工具链。
 - [Nginx 运维与开发实战（nginx-devops）](https://zyaochen.github.io/nginx-devops/) 与 [Rust 源码长卷](https://zyaochen.github.io/rust-source-scroll/)：对照 Nginx 多进程事件循环与 Rust 异步运行时权衡。
 

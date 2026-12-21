@@ -18,7 +18,7 @@
       "era": "v0.10.16+ 强制内置",
       "title": "lua-resty-core FFI 重构",
       "problem": "C 函数不透明副作用阻断 SSA 优化与分配下沉",
-      "breakthrough": "导出 198 处 ngx_http_lua_ffi_* 裸 ABI，编译为单条 IR_CALLXS",
+      "breakthrough": "导出 182 处 ngx_http_lua_ffi_* 裸 ABI，编译为单条 IR_CALLXS",
       "new_pain": "模块级 4 KiB str_buf 遇回调重入或超长 value 需溢出防护",
       "tone": "blue"
     },

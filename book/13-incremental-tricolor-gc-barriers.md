@@ -298,7 +298,7 @@ int LJ_FASTCALL lj_gc_step(lua_State *L)
 
 ### 3.2 JIT 侧 `asm_gc_check` 批处理步进与强制 Side Exit
 
-JIT 汇编器 `src/lj_asm.c` 用 `as->gcsteps` 累计本段循环内的分配 IR（`TNEW`/`TDUP`/`SNEW`/`CNEW`/`CALLA`），仅在循环回边或出口前发一次 `asm_gc_check()`（`src/lj_asm_x86.h:2817-2846`、`src/lj_asm_arm64.h:1845-1869`）[[13]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_x86.h) [[14]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_arm64.h)：热路径 3 指令比较 `gc.total < gc.threshold` 短跳绕过；越界时批调 `lj_gc_step_jit(g, as->gcsteps)` 同步 `L->base`/`L->top` 并循环偿债，最后返回 `(state == GCSatomic || state == GCSfinalize)` [[1]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_gc.c)。返回 1 即触发 Side Exit 经 Snapshot 物化寄存器与下沉表后回解释器跑 `atomic()` 或 `gc_finalize()`；x86-64 预置 `XI_NOP`、ARM64 预置 `ARM64_NOPATCH_GC_CHECK`，防止 `lj_asm_patchexit()` 误补成 Side Trace（避免 `LuaJIT#622` 饿死 GC）。
+JIT 汇编器 `src/lj_asm.c` 用 `as->gcsteps` 累计本段循环内的分配 IR（`TNEW`/`TDUP`/`SNEW`/`CNEW`/`CALLA`），仅在循环回边或出口前发一次 `asm_gc_check()`（`src/lj_asm_x86.h:2817-2846`、`src/lj_asm_arm64.h:1845-1869`）[[13]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_x86.h) [[14]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_asm_arm64.h)：热路径 3 指令比较 `gc.total < gc.threshold` 短跳绕过；越界时批调 `lj_gc_step_jit(g, as->gcsteps)` 同步 `L->base`/`L->top` 并循环偿债，最后返回 `(state == GCSatomic || state == GCSfinalize)` [[1]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_gc.c)。返回 1 即触发 Side Exit 经 Snapshot 物化寄存器与下沉表后回解释器跑 `atomic()` 或 `gc_finalize()`；x86-64 在 `lj_gc_step_jit` 超出 32 位相对跳转范围走间接调用时预置 `XI_NOP`（直接 `call rel32` 则直接按目标地址识别），ARM64 预置 `ARM64_NOPATCH_GC_CHECK`，防止 `lj_asm_patchexit()` 误补成 Side Trace（避免 `LuaJIT#622` 饿死 GC）。
 
 ![分配债务步进与JIT遇原子阶段强退引发尾延迟毛刺](assets/13-incremental-tricolor-gc-barriers/fig-06.svg)
 
@@ -373,7 +373,7 @@ LuaJIT 2.1 仅支持 `GCudata`（`__gc`）与 FFI `GCcdata`（`ffi.gc`）两类�
 
 2012 年 Mike Pall 在 `wiki.luajit.org/New-Garbage-Collector` 提出下一代 GC 蓝图（`LuaJIT#38`），旨在取代大堆下缓存失效率过高的 Lua 5.1 链式收集器 [[18]](https://github.com/LuaJIT/LuaJIT/issues/38) [[20]](https://github.com/tarantool/tarantool/wiki/LuaJIT-3.0-new-Garbage-Collector)：以统一对齐 Arena + 16 B 单元取代独立分配器，把块/标记位图集中放在 Arena 头部令清扫零加载对象本体，将字符串/纯值 CData 隔离进不可遍历 Arena，并用四色增量算法加顺序存储缓冲（SSB）实现非移动式分代收集。
 
-该方案在 2.1 长期搁置源于四重硬约束：（1）六架构 `.dasc` 汇编与 `lj_asm_*.h` 在数百处硬编码了 `GCHeader`/`GCRef`/`marked` 与 `IR_TBAR`/`asm_gc_check`，换装等同重写 VM；（2）OpenResty/Kong/APISIX/Tarantool/Neovim 依赖 2.1 稳定 ABI 与多平台兼容；（3）2017–2018 年 Cloudflare 资助伦敦国王学院（KCL）Laurence Tratt 与 Thomas Fransham 确实实现了跑通多数基准的 New GC 原型 [[29]](https://blog.cloudflare.com/more-consistent-luajit-performance/)（同期外部 C 库 QCGC 接入 PyPy 验证），但补全 FFI/下沉/全架构 JIT 协同的工程量远超资助周期未能并入主干；（4）2023 年 `LuaJIT#1092` 正式将 New GC（`#38`）、分配器限额与辅助内存步进连同现代 64 位 ISA（x86-64-v3 / ARMv8 / RV64）、Lua 自举 VM 及统一 XI-SSA 一并划归 v3.0 [[19]](https://github.com/LuaJIT/LuaJIT/issues/1092)。
+该方案在 2.1 长期搁置源于四重硬约束：（1）7 份 `vm_*.dasc` 汇编（x86/x64/ARM/ARM64/PPC/MIPS/MIPS64）与 5 份 `lj_asm_*.h` 后端在数百处硬编码了 `GCHeader`/`GCRef`/`marked` 与 `IR_TBAR`/`asm_gc_check`，换装等同重写 VM；（2）OpenResty/Kong/APISIX/Tarantool/Neovim 依赖 2.1 稳定 ABI 与多平台兼容；（3）2017–2018 年 Cloudflare 资助伦敦国王学院（KCL）Laurence Tratt 与 Thomas Fransham 确实推进了 New GC 原型，能够运行多数小程序与部分大程序，但尚未收口到可与现有 Lua GC 开展基准评测的程度 [[29]](https://blog.cloudflare.com/more-consistent-luajit-performance/)（同期外部 C 库 QCGC 接入 PyPy 验证），但补全 FFI/下沉/全架构 JIT 协同的工程量远超资助周期未能并入主干；（4）2023 年 `LuaJIT#1092` 正式将 New GC（`#38`）、分配器限额与辅助内存步进连同现代 64 位 ISA（x86-64-v3 / ARMv8 / RV64）、Lua 自举 VM 及统一 XI-SSA 一并划归 v3.0 [[19]](https://github.com/LuaJIT/LuaJIT/issues/1092)。
 
 ![Lua5.1链式GC到LuaJIT3.0新GC演进与搁置](assets/13-incremental-tricolor-gc-barriers/fig-08.svg)
 
@@ -391,7 +391,7 @@ LuaJIT 2.1 仅支持 `GCudata`（`__gc`）与 FFI `GCcdata`（`ffi.gc`）两类�
 
 ### 5.2 【公开事故】Tarantool / LuaJIT（`#1247` 与 `#1350`，2024–2025）：`GCROOT_FFI_FIN` 弱键终结器表移除重哈希触发 `gc.estimate`/`threshold` 正反馈 OOM
 
-- **事件与前半程（`#1247`）**：Tarantool 维护者 Sergey Kaplun 与 Sergey Bronnikov 在 2024–2025 年上报了两起关联 FFI 终结器事故 [[24]](https://github.com/LuaJIT/LuaJIT/issues/1247) [[25]](https://github.com/LuaJIT/LuaJIT/issues/1350)。2024 年 8 月前 `GCSfinalize` 结束前会调 `lj_tab_rehash()` 缩容 `GCROOT_FFI_FIN`；进程逼近内存上限且由 `lj_gc_step_jit()`/`lj_trace_exit()` 驱动时，`newhpart()` 抛 `LUA_ERRMEM`，因 `vmstate = LJ_VMST_GC` 被误当作 Trace 号传入 `lj_trace_unwind()` 引发崩溃。上游于 2024-08-19 提交 `fb22d0f80f` 删去周期尾重哈希。
+- **事件与前半程（`#1247`）**：Tarantool 维护者 Sergey Kaplun 与 Sergey Bronnikov 在 2024–2025 年上报了两起关联 FFI 终结器事故 [[24]](https://github.com/LuaJIT/LuaJIT/issues/1247) [[25]](https://github.com/LuaJIT/LuaJIT/issues/1350)。2024 年 8 月前 `GCSfinalize` 结束前会调 `lj_tab_rehash()` 缩容 `GCROOT_FFI_FIN`；进程逼近内存上限且由 `lj_gc_step_jit()`/`lj_trace_exit()` 驱动时，`newhpart()` 抛 `LUA_ERRMEM`，因 `vmstate = ~LJ_VMST_GC` 被误当作 Trace 号传入 `lj_trace_unwind()` 引发崩溃。上游于 2024-08-19 提交 `fb22d0f80f` 删去周期尾重哈希。
 - **后半程（`#1350`）与正反馈复算**：七个月后，Tarantool 复现脚本循环 1 亿次分配 24 B `ffi.new("uint8_t[8]")` 并绑定 `ffi.gc(obj, dec)`、每 350 万次丢弃表引用 [[25]](https://github.com/LuaJIT/LuaJIT/issues/1350)。`calc/13.py` 复算：首批将 `GCROOT_FFI_FIN` 扩至 $`2^{22}`$ 槽（96.00 MiB），丢弃后空壳不缩容全额计入 `gc.estimate`，`pause = 200` 令 `threshold` 骤抬 +192.00 MiB，放任下窗口堆积更多待终结对象迫使表继续倍增（$`2^{23} \to 2^{25}`$，仅哈希段即占 0.75 GiB）。
 - **实测对比与教训**：带 `fb22d0f80f` 主干在第 9,200 万次迭代处未终结对象飙至 33,044,640 个、堆达 3.06 GiB 被 OOM Killer 击杀；回退重哈希后 1 亿次全程稳态仅 0.20–0.36 GiB（202 s 完结回落 0.11 GiB）。基线 `b82d612fe6` 下 `#1350` 仍开放；高频短命 FFI 资源应以显式 `free()` 或池化替代 `ffi.gc()`。
 
