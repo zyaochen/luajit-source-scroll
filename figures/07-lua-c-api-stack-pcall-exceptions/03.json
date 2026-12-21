@@ -1,0 +1,74 @@
+{
+  "type": "log_tape",
+  "title": "LJ_FR2双槽帧头与八种低三位帧标记位图",
+  "subtitle": "GC64 启用 LJ_FR2=1 后帧头由 8 B 扩至 16 B（续体帧 32 B），靠 PC/delta 最低 3 位一次区分全部帧类",
+  "badge": "帧头布局",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "(a) 非 GC64（LJ_FR2=0）单槽帧头 vs GC64（LJ_FR2=1）双槽帧头与四槽 Continuation 续体帧",
+      "replicas": [
+        {
+          "label": "LJ_FR2=0 (32位)",
+          "role": "帧头 8 B / 续体 16 B",
+          "icon": "clock",
+          "tone": "slate",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": "base-2", "cmd": "[cont|PC]", "state": "normal"},
+            {"idx": 2, "term": "base-1", "cmd": "[func|ft]", "state": "committed"},
+            {"idx": 3, "term": "base", "cmd": "slot 0 ...", "state": "committed"}
+          ]
+        },
+        {
+          "label": "LJ_FR2=1 (GC64)",
+          "role": "帧头 16 B / 续体 32 B",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": "base-4", "cmd": "cont (64b)", "state": "committed"},
+            {"idx": 2, "term": "base-3", "cmd": "PC (64b)", "state": "committed"},
+            {"idx": 3, "term": "base-2", "cmd": "func (64b)", "state": "committed"},
+            {"idx": 4, "term": "base-1", "cmd": "PC/delta|ft", "state": "committed"},
+            {"idx": 5, "term": "base", "cmd": "slot 0 ...", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "BCIns 4 字节对齐（低 2 位恒 00），TValue 8 字节对齐（字节差低 3 位恒 000），刚好空出低 3 位编码 8 种帧类型"
+    },
+    {
+      "label": "(b) 低 3 位帧标记枚举（FRAME_TYPE=3，FRAME_P=4，FRAME_TYPEP=7；frame_ispcall 仅判 (ftsz & 6) == 6）",
+      "replicas": [
+        {
+          "label": "普通帧 (bit2=0)",
+          "role": "000 .. 011",
+          "icon": "server",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": "000 (0)", "cmd": "FRAME_LUA", "state": "committed"},
+            {"idx": 2, "term": "001 (1)", "cmd": "FRAME_C", "state": "committed"},
+            {"idx": 3, "term": "010 (2)", "cmd": "FRAME_CONT", "state": "committed"},
+            {"idx": 4, "term": "011 (3)", "cmd": "FRAME_VARG", "state": "committed"}
+          ]
+        },
+        {
+          "label": "保护帧 (bit2=1)",
+          "role": "100 .. 111",
+          "icon": "bolt",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": "100 (4)", "cmd": "FRAME_LUAP", "state": "normal"},
+            {"idx": 2, "term": "101 (5)", "cmd": "FRAME_CP", "state": "committed"},
+            {"idx": 3, "term": "110 (6)", "cmd": "FRAME_PCALL", "state": "committed"},
+            {"idx": 4, "term": "111 (7)", "cmd": "FRAME_PCALLH", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "FF pcall 写 delta=16+6=22，FF xpcall 写 delta=24+6=30；FRAME_PCALLH 额外记录进入 pcall 前 hook 是否处于激活态"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_frame.h:14-112、src/vm_x64.dasc:1523-1556 与 calc/07.py。"
+}

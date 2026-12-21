@@ -1,0 +1,37 @@
+{
+  "type": "spacetime",
+  "title": "单指令流式管道：录制即经FOLD、MEM与CSE直接落盘",
+  "subtitle": "每条字节码调用 emitir() 立即穿越折叠、别名转发与限界 CSE，冗余指令在进入 IR 数组前已被蒸发",
+  "badge": "流式时序",
+  "width": 1240,
+  "lane_height": 76,
+  "nodes": [
+    {"id": "rec", "label": "lj_record", "role": "字节码录制器", "tone": "slate", "icon": "server"},
+    {"id": "fold", "label": "lj_opt_fold", "role": "380 规则半完美表", "tone": "blue", "icon": "bolt"},
+    {"id": "mem", "label": "lj_opt_mem", "role": "AA / FWD / DSE", "tone": "amber", "icon": "crown"},
+    {"id": "cse", "label": "lj_opt_cse", "role": "lim 限界倒扫", "tone": "teal", "icon": "clock"},
+    {"id": "buf", "label": "J->cur.ir[]", "role": "64 位线性阵列", "tone": "green", "icon": "server"}
+  ],
+  "messages": [
+    {"from": "rec", "to": "fold", "t1": 0, "t2": 1, "label": "emitir(ADD, k, i) 写入 fins", "tone": "blue"},
+    {"from": "fold", "to": "fold", "t1": 1, "t2": 2, "label": "comm_swap: op1<op2 右置常量", "tone": "blue"},
+    {"from": "fold", "to": "cse", "t1": 2, "t2": 3, "label": "4 阶未折叠 -> 交 CSE", "tone": "teal"},
+    {"from": "cse", "to": "buf", "t1": 3, "t2": 4, "label": "沿 chain[ADD] 扫至 lim=max(op1,op2)", "tone": "teal"},
+    {"from": "buf", "to": "rec", "t1": 4, "t2": 5, "label": "命中旧 ref，零新槽返回 TRef", "tone": "green", "dashed": true},
+    {"from": "rec", "to": "fold", "t1": 6, "t2": 7, "label": "emitir(HLOAD, href, 0)", "tone": "amber"},
+    {"from": "fold", "to": "mem", "t1": 7, "t2": 8, "label": "LJFOLDX -> lj_opt_fwd_hload", "tone": "amber"},
+    {"from": "mem", "to": "buf", "t1": 8, "t2": 9, "label": "扫 HSTORE 链判 AA；MUST 直返 store->op2", "tone": "green"},
+    {"from": "rec", "to": "fold", "t1": 10, "t2": 11, "label": "emitir(HSTORE, href, val)", "tone": "purple"},
+    {"from": "fold", "to": "mem", "t1": 11, "t2": 12, "label": "LJFOLDX -> lj_opt_dse_ahstore", "tone": "purple"},
+    {"from": "mem", "to": "buf", "t1": 12, "t2": 13, "label": "无中间 Guard/ALEN 则 NOP 旧写并落新写", "tone": "green"}
+  ],
+  "events": [
+    {"node": "fold", "t": 1, "label": "RETRYFOLD", "tone": "blue", "kind": "dot", "pos": "above"},
+    {"node": "mem", "t": 8, "label": "S2L/L2L 命中", "tone": "green", "kind": "commit", "pos": "above"},
+    {"node": "buf", "t": 13, "label": "prev 链重挂", "tone": "green", "kind": "commit", "pos": "below"}
+  ],
+  "callouts": [
+    {"node": "cse", "t": 3, "text": "所有 Load/Store/Alloc 必有 any/any 规则拦截，绝不误落普通 CSE", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_opt_fold.c:86-90, 2479-2508, 2614-2654 及 src/lj_opt_mem.c。"
+}

@@ -1,0 +1,86 @@
+{
+  "type": "matrix_diff",
+  "title": "四档优化与三起缺陷：各通道收益边界与失效触发条件",
+  "subtitle": "结合三起上游公开事故与网关评分循环算例，对照每档优化的实测收益与隔离开关",
+  "badge": "故障对照",
+  "width": 1260,
+  "name_col_title": "级别 / 事故",
+  "name_col_width": 230,
+  "columns": ["启用核心通道", "示意循环体 IR / 守卫", "每迭代周期与加速", "典型故障边界与修复"],
+  "col_weights": [1.1, 1.1, 1.0, 1.5],
+  "rows": [
+    {
+      "name": "-O0（基线）",
+      "subtitle": "仅录制不优化",
+      "badge": "基准",
+      "tone": "slate",
+      "cells": [
+        "无 FOLD / CSE / DCE / LOOP",
+        "46 条 IR，16 守卫，10 读 2 写",
+        "28.0 cyc/it（1.00x，2.39 us/req）",
+        "保留全部原始类型检查、常量算术与冗余访存"
+      ]
+    },
+    {
+      "name": "-O1 / -O2",
+      "subtitle": "折叠 + 降窄 + 剥离",
+      "badge": "中阶",
+      "tone": "amber",
+      "cells": [
+        "O1: fold+cse+dce；O2: +narrow+loop",
+        "O2: 前段 28 + 环体 15 IR，5 守卫",
+        "9.0 cyc/it（3.11x，0.77 us/req）",
+        "不变量与浮点转换已剥离，但跨迭代读写仍反复访存"
+      ]
+    },
+    {
+      "name": "-O3（默认全开）",
+      "subtitle": "再叠 FWD/DSE/ABC",
+      "badge": "推荐",
+      "tone": "green",
+      "cells": [
+        "+ fwd + dse + abc + sink + fuse",
+        "前段 26 + 环体 8 IR，1 守卫 1 读 1 写",
+        "3.5 cyc/it（8.00x，0.30 us/req）",
+        "若循环内混入动态键写破坏 AA，退化至 10.5 cyc/it (2.97x 变慢)"
+      ]
+    },
+    {
+      "name": "LuaJIT#1194 (2024)",
+      "subtitle": "LOOP + FOLD + ABC",
+      "badge": "公开事故",
+      "tone": "red",
+      "cells": [
+        "rec_idx_abc + abc_invar",
+        "剥离期新表 asize 折叠成 KINT",
+        "排查开关：-O-abc 或 -O-loop",
+        "KINT 无 PHI 标致误删 ABC 越界检查；7369eff67d 拆 IRT_U32/P32"
+      ]
+    },
+    {
+      "name": "LuaJIT#1262 (2024)",
+      "subtitle": "Tarantool · NARROW",
+      "badge": "公开事故",
+      "tone": "red",
+      "cells": [
+        "narrow_conv_backprop 栈机",
+        "深层 ADD/SUB 树越过 256 槽栈",
+        "排查开关：-O-narrow",
+        "递归返回后漏检 nc->sp < nc->maxsp 致栈溢出；e45fd4cb71 补检"
+      ]
+    },
+    {
+      "name": "LuaJIT#1534 (2026)",
+      "subtitle": "Tarantool · MEM/FWD",
+      "badge": "公开事故",
+      "tone": "red",
+      "cells": [
+        "lj_opt_fwd_alen 长度转发",
+        "表字面量 #t 跨 t.x=1 重哈希误转发",
+        "排查开关：-O-fwd",
+        "漏检 NEWREF 致 #t 返回旧长 0 而非 3；95f931cb1e 补 NEWREF 屏障"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT#1194 (7369eff67d)、#1262 (e45fd4cb71)、#1534 (95f931cb1e) 及 calc/09.py（-O0..-O3 周期为示意算例）。"
+}

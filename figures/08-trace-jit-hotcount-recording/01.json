@@ -1,0 +1,63 @@
+{
+  "type": "evolution_chain",
+  "title": "Trace JIT五步引擎：从热度探测到侧枝嫁接的编译流水",
+  "subtitle": "LuaJIT 2.1 (b82d612fe6) 解释执行、单步录制、IR优化、原位补丁与侧枝生长闭环",
+  "badge": "LJT-08",
+  "width": 1280,
+  "cols": 5,
+  "steps": [
+    {
+      "era": "Step 1 · 热度探测",
+      "title": "64槽hotcount借位下溢",
+      "problem": "解释器热路径不能承受逐PC哈希查表开销",
+      "breakthrough": "128 B双缓存行表+PC折叠，循环56趟/调用112次借位触发lj_trace_hot",
+      "new_pain": "10个活跃PC碰撞率达52.32%，受ASLR影响",
+      "tone": "blue"
+    },
+    {
+      "era": "Step 2 · 影子录制",
+      "title": "跳表切lj_vm_record单步录",
+      "problem": "动态类型无静态CFG，方法级编译难消封箱",
+      "breakthrough": "lj_dispatch_update覆写跳表，执行前由lj_record_ins发SSA IR与Guard",
+      "new_pain": "遇NYI或LLEAVE触发Abort并进入HotPenalty退避",
+      "tone": "blue"
+    },
+    {
+      "era": "Step 3 · 线性优化",
+      "title": "在线FOLD与循环剥离下沉",
+      "problem": "原始录制IR含冗余类型守卫与临时表分配",
+      "breakthrough": "LJ_TRACE_END串行执行DCE、Loop Peeling、SPLIT与Allocation Sinking",
+      "new_pain": "类型不稳定时回退LJ_TRACE_RECORD继续展开",
+      "tone": "green"
+    },
+    {
+      "era": "Step 4 · 原位补丁",
+      "title": "trace_stop改写JLOOP入口",
+      "problem": "进入机器码不能每次都回C层查Trace哈希表",
+      "breakthrough": "把FORL/LOOP/FUNCF原位改为JFORL/JLOOP/JFUNCF，D字段直存traceno",
+      "new_pain": "仅保留单条热路径，冷分支全部走Side Exit",
+      "tone": "green"
+    },
+    {
+      "era": "Step 5 · 树与刷表",
+      "title": "Side Trace嫁接与Stitch",
+      "problem": "热出口频繁回退解释器会吞噬JIT收益",
+      "breakthrough": "出口达hotexit=10用lj_asm_patchexit嫁接侧枝，C调用点用cont_stitch拼接",
+      "new_pain": "路径发散冲破maxtrace=1000触发lj_trace_flushall",
+      "tone": "amber"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "设计铁律：NLF 选区",
+      "text": "仅循环回边与定参函数头可启Root Trace；普通if分支绝不另起炉灶，先保热环纯净。",
+      "tone": "blue"
+    },
+    {
+      "title": "OpenResty 生产放宽",
+      "text": "luajit2将maxtrace 1000->8000、maxrecord 4000->16000、minstitch 0->3、maxmcode 2->40 MiB。",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_trace.c、src/lj_record.c、src/lj_dispatch.c 与 openresty/luajit2 v2.1-20261117 src/lj_jit.h。"
+}

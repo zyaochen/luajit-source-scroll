@@ -1,0 +1,33 @@
+{
+  "type": "spacetime",
+  "title": "单步录制协同：执行前发Guard与PostProc事后回填",
+  "subtitle": "lj_vm_record 在每条字节码执行前回调 lj_record_ins，借影子栈 J->slot[250] 同步发射 SSA IR",
+  "badge": "LJT-08",
+  "width": 1280,
+  "lane_height": 74,
+  "nodes": [
+    {"id": "rec_stub", "label": "vm_record拦截", "role": "disp[0..95]", "tone": "blue", "icon": "bolt"},
+    {"id": "recorder", "label": "lj_record_ins", "role": "lj_record.c", "tone": "green", "icon": "crown"},
+    {"id": "ir", "label": "IR与Snapshot", "role": "J->cur.ir/snap", "tone": "purple", "icon": "server"},
+    {"id": "static_vm", "label": "静态解释执行", "role": "disp[+161]", "tone": "amber", "icon": "bolt"}
+  ],
+  "messages": [
+    {"from": "rec_stub", "to": "recorder", "t1": 0.8, "t2": 1.6, "label": "执行前拦截 -> lj_dispatch_ins -> lj_trace_ins(pc-1)", "tone": "blue"},
+    {"from": "recorder", "to": "ir", "t1": 1.9, "t2": 2.7, "label": "getslot -> sload发IR_SLOAD(TYPECHECK)+表/元表Guard", "tone": "green"},
+    {"from": "recorder", "to": "ir", "t1": 2.9, "t2": 3.7, "label": "比较/元方法记下PostProc并rec_comp_fixup反向写快照PC", "tone": "purple"},
+    {"from": "rec_stub", "to": "static_vm", "t1": 4.2, "t2": 5.0, "label": "jmp [DISPATCH+OP*8+GG_DISP2STATIC] 真跑当前字节码", "tone": "amber"},
+    {"from": "static_vm", "to": "rec_stub", "t1": 5.4, "t2": 6.2, "label": "下一条字节码再次命中动态跳表 vm_record", "tone": "amber", "dashed": true},
+    {"from": "rec_stub", "to": "recorder", "t1": 6.5, "t2": 7.3, "label": "先消费PostProc(FIXCOMP/FIXGUARD/FIXBOOL)再录新指令", "tone": "blue"}
+  ],
+  "events": [
+    {"node": "rec_stub", "t": 0.5, "label": "校验HOOK_VMEVENT", "tone": "red", "kind": "dot", "pos": "above"},
+    {"node": "recorder", "t": 2.2, "label": "检查bc_min/bc_extent", "tone": "green", "kind": "dot", "pos": "below"},
+    {"node": "ir", "t": 3.9, "label": "nins<=4000 / nk<=500", "tone": "purple", "kind": "commit", "pos": "above"},
+    {"node": "recorder", "t": 7.5, "label": "needsnap触发snap_add", "tone": "green", "kind": "commit", "pos": "below"}
+  ],
+  "callouts": [
+    {"node": "ir", "t": 1.3, "text": "执行前L->base[s]存真实TValue，用于类型特化", "side": "top", "tone": "green"},
+    {"node": "static_vm", "t": 5.0, "text": "元方法/FF慢路径写回tmptv2由下步PostProc读取", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/vm_x64.dasc:2266-2315、src/lj_dispatch.c:411-436 与 src/lj_record.c:2221-2789。"
+}

@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "异常处理四代演进：从setjmp到DWARF2零开销展开",
+  "subtitle": "从标准 Lua 5.1 每次进入 pcall 保存 200 B jmp_buf，到 LuaJIT 2.1 零建立成本且双向打通 C++ 析构与 JIT Side Exit",
+  "badge": "演进链",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "基线 · Lua 5.1",
+      "title": "setjmp/longjmp 保护帧",
+      "problem": "每次 lua_pcall 都要写 200 B jmp_buf，耗约 20 ns",
+      "breakthrough": "纯标准 C 实现，零外部运行时与平台展开表依赖",
+      "new_pain": "longjmp 直接跳过 C++ 栈帧析构，触发资源泄漏与 UB",
+      "tone": "slate"
+    },
+    {
+      "era": "提速 · 内部帧链",
+      "title": "CFRAME 与 FRAME_PCALL",
+      "problem": "高频 pcall 不应为极低概率的异常支付建立成本",
+      "breakthrough": "FF pcall 零 C 栈切换，仅按低 3 位帧标记建保护边界",
+      "new_pain": "INT 模式须保存全部 callee-save，且跳过 C++ 析构",
+      "tone": "amber"
+    },
+    {
+      "era": "破局 · 外部展开",
+      "title": "DWARF2/SEH C++ 互操作",
+      "problem": "嵌入 C++ 宿主时 Lua 错误与 C++ 异常互相撕裂栈帧",
+      "breakthrough": "LJ_UNWIND_EXT 走 _Unwind_RaiseException 双向析构捕获",
+      "new_pain": "强依赖全链路 -funwind-tables 与 Mach-O 紧凑展开表",
+      "tone": "blue"
+    },
+    {
+      "era": "闭环 · JIT 展开",
+      "title": "MCode 动态 FDE 与 Side Exit",
+      "problem": "JIT 机器码内调用 C 辅助函数若 OOM 无法回到解释器",
+      "breakthrough": "每段 MCode 注册 60 B 模板，经 lj_trace_unwind 退回快照",
+      "new_pain": "FFI 内联 C 调用抛 C++ 异常在 Trace 上仍属 NYI",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "POSIX / macOS DWARF2 路线",
+      "detail": ".eh_frame 挂 lj_err_unwind_dwarf 性格函数，x64 帧仅 80 B（比 INT 省 16 B）",
+      "tone": "teal"
+    },
+    {
+      "title": "Windows x64 / ARM64 SEH 路线",
+      "detail": "lj_err_unwind_win 伪装 STATUS_LONGJUMP 经 RtlUnwindEx 驱动 MSVC 析构",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "零开销异常把成本彻底搬到抛出路径：无异常热路径趋近 0 ns，单次 DWARF2 抛出约 3.0 us；切忌把 pcall(error) 当常规控制流。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：Lua 5.1 ldo.c、LuaJIT b82d612fe6 src/lj_err.c、src/lj_frame.h、src/vm_x64.dasc 与 calc/07.py。"
+}

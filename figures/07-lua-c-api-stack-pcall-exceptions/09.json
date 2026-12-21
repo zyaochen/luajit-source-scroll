@@ -1,0 +1,33 @@
+{
+  "type": "state_machine",
+  "title": "错误处理器重入与异常展开状态机及故障逃逸路径",
+  "subtitle": "lua_State->status 在正常执行、xpcall 回调、二次错误截断、OOM 急救与无保护 panic 间的全链路流转",
+  "badge": "状态机",
+  "width": 1240,
+  "row_height": 155,
+  "states": [
+    {"id": "ok", "label": "LUA_OK (0)", "sub": "正常执行 / 保护已就绪", "row": 0, "col": 0, "tone": "green", "icon": "crown"},
+    {"id": "run", "label": "lj_err_run 查处理器", "sub": "finderrfunc 找 ef", "row": 0, "col": 1, "tone": "blue", "icon": "bolt"},
+    {"id": "errerr", "label": "LUA_ERRERR (5)", "sub": "执行 errfunc 防递归", "row": 0, "col": 2, "tone": "amber", "icon": "clock"},
+    {"id": "throw", "label": "lj_err_throw 展开", "sub": "EXT/INT 回溯保护帧", "row": 1, "col": 1, "tone": "purple", "icon": "server"},
+    {"id": "yield", "label": "LUA_YIELD (1)", "sub": "协程挂起待 resume", "row": 1, "col": 0, "tone": "teal"},
+    {"id": "panic", "label": "PANIC + exit(1)", "sub": "无保护帧或 .eh_frame 断链", "row": 1, "col": 2, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "ok", "to": "run", "label": "运行时错误 / lua_error", "tone": "blue"},
+    {"from": "ok", "to": "yield", "label": "lua_yield (bit0=1)", "tone": "teal"},
+    {"from": "yield", "to": "ok", "label": "lua_resume 恢复", "tone": "green", "curve": -25},
+    {"from": "run", "to": "errerr", "label": "ef!=0 置 ERRERR 调 errfunc", "tone": "amber"},
+    {"from": "run", "to": "throw", "label": "ef==0 (pcall) 直抛 ERRRUN", "tone": "purple"},
+    {"from": "errerr", "to": "throw", "label": "errfunc 返回/再错→ERRERR", "tone": "red"},
+    {"from": "throw", "to": "ok", "label": "命中 FRAME_PCALL/CP 恢复", "tone": "green", "curve": 28},
+    {"from": "throw", "to": "panic", "label": "无保护或 _Unwind 返回", "tone": "red"}
+  ],
+  "guards_title": "核心安全不变量（Safety Guards）",
+  "guards": [
+    "防无限递归：进入 errfunc 前即把 L->status 设为 LUA_ERRERR，处理器内部再抛错或 OOM 立即截断为 \"error in error handling\"。",
+    "栈急救余量：lj_err_run 调用 errfunc 前用 lj_state_checkstack(L, 40) 申请空间，配合 LJ_STACK_ERREX=41 槽防止二次栈溢出。",
+    "展开断链必崩：EXT 模式下若任意中间 C 函数缺少 .eh_frame，_Unwind_RaiseException 直接返回并触发 G(L)->panic 终止进程。"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_err.c:768-918、src/lj_state.c:40 与 LuaJIT#698。"
+}

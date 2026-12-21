@@ -1,0 +1,62 @@
+{
+  "type": "matrix_diff",
+  "title": "四类Trace失效对比：触发链、源码缺口与修复边界",
+  "subtitle": "三起真实上游公开事故（#622 / #1000 / #1429+#1434）与一起多态刷表示意场景对照",
+  "badge": "LJT-08",
+  "width": 1280,
+  "name_col_title": "案例 / 编号",
+  "name_col_width": 200,
+  "columns": [
+    "表象与线上影响",
+    "底层触发链",
+    "源码定位与修复边界"
+  ],
+  "col_weights": [1.0, 1.15, 1.15],
+  "rows": [
+    {
+      "name": "LuaJIT #622 (2020)",
+      "subtitle": "【公开事故】Stitch+GC饿死",
+      "badge": "无界OOM",
+      "tone": "red",
+      "cells": [
+        "纯Lua表拷贝循环内存由0.04 MiB无界暴涨至192 MiB+直至PANIC OOM",
+        "Trace Stitching成环，exit 0（GC原子检查出口）被嫁接进无退出侧枝，卡死GCSatomic",
+        "lj_asm_x86.h:3153-3160增pgc、lj_asm_arm64.h:2076查ARM64_NOPATCH_GC_CHECK，禁补GC出口"
+      ]
+    },
+    {
+      "name": "LuaJIT #1000 (2023)",
+      "subtitle": "【公开事故】MIPSel pairs活锁",
+      "badge": "100% CPU",
+      "tone": "red",
+      "cells": [
+        "32位MIPSel嵌入式产品pairs遍历随机卡死，单核CPU 100%零进展（联修#1045）",
+        "BC_ITERN改为BC_JLOOP；MIPS patchexit长跳槽耗尽未挂侧枝，exit 1回BC_JLOOP反复空转",
+        "lj_trace.c:962-973增-17强制静态分发原BC_ITERN保前向进展，并补全MIPS长跳嫁接"
+      ]
+    },
+    {
+      "name": "LuaJIT #1429/#1434 (2026)",
+      "subtitle": "【公开事故】Tarantool回调重入",
+      "badge": "帧链崩溃",
+      "tone": "red",
+      "cells": [
+        "自定义jit.attach(\"trace\")回调执行已编译代码触发snapshot_framelinks断言崩溃",
+        "VM事件回调期命中带Stitch或Side Exit的Trace，嵌套改写正在录制的帧链与状态机",
+        "提交ab834de：lj_dispatch.c:534与lj_trace.c:794/807/823在C侧统一守卫HOOK_VMEVENT（对照#1173栈槽251越界修复）"
+      ]
+    },
+    {
+      "name": "多态路由刷表算例",
+      "subtitle": "【示意】1120路径冲破1000",
+      "badge": "吞吐-10.37%",
+      "tone": "amber",
+      "cells": [
+        "每18 s触发flushall，单核吞吐由31,250降至28,009 req/s，首秒140 ms被编译抢占",
+        "40路由×28分支=1,120热路径超上游maxtrace=1000，重录1,000迹+11,840请求退解释器",
+        "升至OpenResty基线maxtrace=8000、minstitch=3并压扁多态闭包，彻底消除刷表锯齿"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT#622/#1000/#1045/#1173/#1429/#1434 一手 Issue 与 calc/08.py 算例复算。"
+}

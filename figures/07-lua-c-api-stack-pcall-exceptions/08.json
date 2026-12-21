@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "协程能否跨边界挂起：按CFRAME_RESUME位逐级判定",
+  "subtitle": "决定 lua_yield 与 coroutine.yield 成功挂起或抛出 attempt to yield across C-call boundary 的完整判定树",
+  "badge": "判定树",
+  "width": 1240,
+  "nodes": [
+    {"id": "q0", "kind": "question", "label": "当前是否处于 JIT 录制/执行中?", "detail": "Trace 遇到 coroutine.yield / resume", "tone": "blue"},
+    {"id": "jit", "kind": "antipattern", "label": "触发 recff_nyi 中断/拼接", "detail": "yield 不可录制，退回解释器执行；跨边界热循环易引发 Abort 风暴", "tone": "amber"},
+    {"id": "q1", "kind": "question", "label": "L->cframe 低 0 位 CFRAME_RESUME == 1?", "detail": "vm_resume 置 1；vm_call/pcall/cpcall 置 0", "tone": "blue"},
+    {"id": "q2", "kind": "question", "label": "中间是否仅跨越 Lua 帧或 FF_pcall/xpcall/tostring?", "detail": "汇编 FF 复用当前 CFRAME，不压新 C 栈帧", "tone": "teal"},
+    {"id": "ok", "kind": "recommend", "label": "允许挂起：置 status=LUA_YIELD", "detail": "cframe 清 NULL 返回 -1 → vm_unwind_yield（Cosocket 非阻塞基石）", "tone": "green"},
+    {"id": "hook", "kind": "recommend", "label": "Hook 内挂起：压 lj_cont_hook 伪帧", "detail": "借 lj_err_throw(LUA_YIELD) 展开，下次 resume 经续体恢复", "tone": "teal"},
+    {"id": "bad", "kind": "antipattern", "label": "抛出 attempt to yield across C-call boundary", "detail": "经过 lua_call/lua_pcall、string.format、require、table.sort 或 FFI Callback", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q0", "to": "jit", "label": "在 Trace 内", "tone": "amber"},
+    {"from": "q0", "to": "q1", "label": "在解释器内", "tone": "blue"},
+    {"from": "q1", "to": "bad", "label": "bit0 == 0（遇 C 边界）", "tone": "red"},
+    {"from": "q1", "to": "q2", "label": "bit0 == 1（经 vm_resume）", "tone": "green"},
+    {"from": "q2", "to": "ok", "label": "常规路径（!hook_active）", "tone": "green"},
+    {"from": "q2", "to": "hook", "label": "调试钩子内（hook_active）", "tone": "teal"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_api.c:1183-1227、src/vm_x64.dasc:1703-1715、src/lj_ffrecord.c:162-189 与 openresty/lua-nginx-module#1447。"
+}

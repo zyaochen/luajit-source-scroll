@@ -1,0 +1,80 @@
+{
+  "type": "matrix_diff",
+  "title": "方法与轨迹JIT六维权衡：跨函数内联与分支发散代价",
+  "subtitle": "HotSpot C2 / V8 TurboFan 方法级编译 vs LuaJIT 2.1 单路径 Trace JIT 架构边界",
+  "badge": "LJT-08",
+  "width": 1280,
+  "name_col_title": "比较维度",
+  "name_col_width": 190,
+  "columns": [
+    "Method JIT（HotSpot C2 / V8）",
+    "Trace JIT（LuaJIT 2.1）",
+    "对动态语言热路径的直接后果"
+  ],
+  "col_weights": [1.05, 1.15, 1.05],
+  "rows": [
+    {
+      "name": "编译单元与CFG",
+      "subtitle": "图结构 vs 直线路径",
+      "badge": "架构核心",
+      "tone": "blue",
+      "cells": [
+        "整函数CFG，保留全部冷热分支与Phi汇聚块",
+        "单条线性热路径（仅尾部回环），所有偏离收束为Guard出口",
+        "LuaJIT无需复杂图着与控制流合流，IR可放扁平数组"
+      ]
+    },
+    {
+      "name": "跨函数内联",
+      "subtitle": "启发式预算 vs 天然展开",
+      "tone": "green",
+      "cells": [
+        "依赖调用点静态/IC频率与字节码体量阈值估算",
+        "录制沿真实调用栈步进，天然内联跨模块函数与元方法",
+        "小函数/封装层零开销，受callunroll=3与LJ_MAX_JSLOTS=250约束"
+      ]
+    },
+    {
+      "name": "类型与值特化",
+      "subtitle": "类型反馈 vs 运行时实值",
+      "tone": "blue",
+      "cells": [
+        "靠Inline Cache汇总多态类型集合，去优化回基线层",
+        "按录制瞬间真实TValue发SLOAD/HREFK/EQ Guard，激进常量化",
+        "数值循环与单态表访问可逼近手写C；多态闭包须过PROTO_CLC_POLY=3"
+      ]
+    },
+    {
+      "name": "分支发散代价",
+      "subtitle": "预测稳定 vs Trace Tree膨胀",
+      "badge": "核心痛点",
+      "tone": "red",
+      "cells": [
+        "多分支在同一函数内共存，编译产物数量随函数数线性增长",
+        "N个独立50/50分支呈组合路径生长，靠hotexit=10嫁接侧枝",
+        "侧枝上限maxside=100、总表maxtrace=1000，超限触发全量刷表"
+      ]
+    },
+    {
+      "name": "预热速度与一致性",
+      "subtitle": "分层爬坡 vs 极速冷启",
+      "tone": "amber",
+      "cells": [
+        "解释->基线->优化多层爬坡，冷启慢但长稳态方差较小",
+        "56趟循环即出原生码，但hotcount碰撞与录制时机易致进程间抖动",
+        "Cloudflare/KCL 1500进程实测显示多态大程序存在稳态分叉"
+      ]
+    },
+    {
+      "name": "代码体量与内存",
+      "subtitle": "百万行级 vs 万行精悍",
+      "tone": "slate",
+      "cells": [
+        "编译器自身与分层编译后台占用数十至数百MiB内存",
+        "全套Trace JIT核心仅数万行C，默认MCode上限2048 KiB",
+        "极度契合Nginx每Worker单VM嵌入式部署与毫秒级重载"
+      ]
+    }
+  ],
+  "note": "来源：Mike Pall 2009 lua-l 公开信、LuaJIT b82d612fe6 src/lj_jit.h 与 Cloudflare/KCL 2018 预热实测。"
+}

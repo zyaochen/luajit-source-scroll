@@ -1,0 +1,33 @@
+{
+  "type": "spacetime",
+  "title": "热度下溢点火时序：热循环与热调用如何切入单步录制",
+  "subtitle": "BC_FORL/LOOP 借 vm_hotloop 直调 lj_trace_hot，BC_FUNCF 置 PC|1 标记经 lj_dispatch_call 切入",
+  "badge": "LJT-08",
+  "width": 1280,
+  "lane_height": 74,
+  "nodes": [
+    {"id": "vm", "label": "DynASM解释器", "role": "vm_x64.dasc", "tone": "blue", "icon": "bolt"},
+    {"id": "disp", "label": "Dispatch跳表", "role": "lj_dispatch.c", "tone": "amber", "icon": "server"},
+    {"id": "trace", "label": "Trace状态机", "role": "lj_trace.c", "tone": "green", "icon": "crown"},
+    {"id": "rec", "label": "单步录制器", "role": "lj_record.c", "tone": "purple", "icon": "server"}
+  ],
+  "messages": [
+    {"from": "vm", "to": "trace", "t1": 1.0, "t2": 2.0, "label": "热循环56趟借位 -> vm_hotloop -> lj_trace_hot(J, pc)", "tone": "blue"},
+    {"from": "trace", "to": "rec", "t1": 2.2, "t2": 3.0, "label": "重置hotcount=112，置START调lj_record_setup", "tone": "green"},
+    {"from": "trace", "to": "disp", "t1": 3.2, "t2": 4.0, "label": "lj_dispatch_update: disp[0..95]=vm_record", "tone": "amber"},
+    {"from": "vm", "to": "disp", "t1": 5.0, "t2": 5.9, "label": "热调用112次借位 -> vm_hotcall(PC|1) -> lj_dispatch_call", "tone": "blue", "dashed": true},
+    {"from": "disp", "to": "trace", "t1": 6.1, "t2": 6.9, "label": "检测到(pc&1)清最低位，转调lj_trace_hot(J, pc)", "tone": "amber", "dashed": true},
+    {"from": "disp", "to": "vm", "t1": 7.1, "t2": 8.0, "label": "录制期返回BC_IFUNCF静态入口，防重入计数", "tone": "green", "dashed": true}
+  ],
+  "events": [
+    {"node": "vm", "t": 0.6, "label": "FORL/LOOP 减2", "tone": "blue", "kind": "dot", "pos": "above"},
+    {"node": "trace", "t": 2.1, "label": "跳过HOOK_GC/VMEVENT", "tone": "red", "kind": "dot", "pos": "below"},
+    {"node": "disp", "t": 4.2, "label": "disp[96..160]=vm_callhook", "tone": "amber", "kind": "commit", "pos": "above"},
+    {"node": "vm", "t": 4.8, "label": "FUNCF 减1(FUNCV不计数)", "tone": "slate", "kind": "dot", "pos": "below"}
+  ],
+  "callouts": [
+    {"node": "trace", "t": 3.5, "text": "传入pc-1还原真实字节码PC", "side": "top", "tone": "green"},
+    {"node": "rec", "t": 6.5, "text": "热调用bc_min=NULL无范围限制", "side": "bottom", "tone": "purple"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/vm_x64.dasc:2323-2374、4800-4806，src/lj_dispatch.c:475-528 与 src/lj_trace.c:786-801。"
+}

@@ -1,0 +1,40 @@
+{
+  "type": "quorum_ring",
+  "title": "Trace Tree拓扑：根链、侧枝树、拼接与刷表域",
+  "subtitle": "GCproto->trace 串起根迹，root->nextside 串起侧枝，cont_stitch 跨 C 衔接，触顶 maxtrace 整域清空",
+  "badge": "LJT-08",
+  "width": 1280,
+  "body_height": 470,
+  "mode": "quorum",
+  "center_label": "J->trace[1..maxtrace]",
+  "center_sub": "默认1000 / OpenResty 8000",
+  "nodes": [
+    {"id": "proto", "label": "GCproto字节码", "tag": "JFORL/JLOOP/JFUNCF", "x": 0.14, "y": 0.25, "tone": "slate", "icon": "server"},
+    {"id": "root1", "label": "Root Trace #1", "tag": "root=0, nchild=2", "x": 0.42, "y": 0.22, "tone": "blue", "icon": "crown"},
+    {"id": "side2", "label": "Side Trace #2", "tag": "exit 1 -> patchexit", "x": 0.72, "y": 0.18, "tone": "green", "icon": "bolt"},
+    {"id": "side3", "label": "Side Trace #3", "tag": "exit 2 -> link=#1", "x": 0.76, "y": 0.50, "tone": "green", "icon": "bolt"},
+    {"id": "stitch4", "label": "Stitch前段 #4", "tag": "LJ_TRLINK_STITCH", "x": 0.22, "y": 0.76, "tone": "amber", "icon": "bolt"},
+    {"id": "cfunc", "label": "NYI / C函数", "tag": "cont_stitch续体", "x": 0.48, "y": 0.80, "tone": "slate", "icon": "clock"},
+    {"id": "stitch5", "label": "Stitch后段 #5", "tag": "#4.link=#5", "x": 0.74, "y": 0.80, "tone": "amber", "icon": "bolt"},
+    {"id": "flush", "label": "lj_trace_flushall", "tag": "反补BC+清penalty+释放MCode", "x": 0.14, "y": 0.52, "tone": "red", "icon": "crash"}
+  ],
+  "groups": [
+    {"label": "Root + Side Trace Tree（maxside=100）", "members": ["root1", "side2", "side3"], "tone": "blue"},
+    {"label": "Trace Stitching 拼接段（minstitch）", "members": ["stitch4", "cfunc", "stitch5"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "proto", "to": "root1", "label": "pt->trace入口", "tone": "blue"},
+    {"from": "root1", "to": "side2", "label": "hotexit=10补丁", "tone": "green"},
+    {"from": "root1", "to": "side3", "label": "root->nextside", "tone": "green"},
+    {"from": "side3", "to": "root1", "label": "LJ_TRLINK_ROOT回环", "tone": "blue", "dashed": true, "curve": 0.25},
+    {"from": "stitch4", "to": "cfunc", "label": "压续体退出", "tone": "amber"},
+    {"from": "cfunc", "to": "stitch5", "label": "jne =>BC_JLOOP", "tone": "amber"},
+    {"from": "flush", "to": "proto", "label": "trace_unpatch还原", "tone": "red", "dashed": true},
+    {"from": "flush", "to": "stitch4", "label": "link=0断链", "tone": "red", "dashed": true}
+  ],
+  "side_notes": [
+    {"title": "双链表所有权", "text": "GCproto->trace 仅挂 Root Trace；Root->nextside 串起全树侧枝，flush 单根时原位还原起始字节码。", "tone": "blue"},
+    {"title": "全量刷表代价", "text": "超 maxtrace 或 maxmcode 触发 flushall：清空全部 MCode 与 penalty[64]，不主动重洗 hotcount。", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_trace.c:204-303、504-565 与 src/vm_x64.dasc:2376-2422。"
+}

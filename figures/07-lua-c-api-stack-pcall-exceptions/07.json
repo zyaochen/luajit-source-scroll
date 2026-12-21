@@ -1,0 +1,66 @@
+{
+  "type": "matrix_diff",
+  "title": "三种异常展开机制在开销、C++互操作与JIT支持上的对照",
+  "subtitle": "比较 PUC-Rio Lua 5.1 setjmp、LuaJIT 内部展开（INT）与外部展开（EXT）及 WRAPCFUNC 的工程取舍",
+  "badge": "方案对照",
+  "width": 1280,
+  "name_col_title": "异常展开机制",
+  "name_col_width": 230,
+  "columns": ["保护建立开销", "异常抛出开销", "C++ 析构/捕获", "JIT 栈内错误", "工具链前置要求"],
+  "col_weights": [1.0, 1.0, 1.25, 1.1, 1.2],
+  "rows": [
+    {
+      "name": "Lua 5.1 setjmp",
+      "subtitle": "ldo.c LUAI_TRY",
+      "badge": "基线",
+      "tone": "slate",
+      "cells": [
+        "每次保存 200 B jmp_buf（约 20 ns）",
+        "longjmp 快（~数十 ns）",
+        "不互操作：跳过析构致泄漏与 UB",
+        "无 JIT",
+        "纯标准 C，零外部依赖"
+      ]
+    },
+    {
+      "name": "LuaJIT INT 模式",
+      "subtitle": "LJ_UNWIND_EXT = 0",
+      "badge": "内部",
+      "tone": "amber",
+      "cells": [
+        "零建立开销；x64 帧 96 B（多存 r12/r13）",
+        "直接切 rsp 极快（~数十 ns）",
+        "有限：Lua 错跳过 C++ 析构；可配 WRAPCFUNC 兜底",
+        "Trace 内 C 错无法展开，直奔 panic",
+        "无须 -funwind-tables，适合嵌入式"
+      ]
+    },
+    {
+      "name": "LuaJIT EXT 模式",
+      "subtitle": "LJ_UNWIND_EXT = 1",
+      "badge": "默认推荐",
+      "tone": "blue",
+      "cells": [
+        "零建立开销；x64 帧 80 B（省 16 B）",
+        "两阶段查表较慢（~3.0 us 起）",
+        "完整双向：析构正常执行，pcall 捕 C++ 异常",
+        "LJ_UNWIND_JIT 60 B FDE 跳回 Side Exit",
+        "全链路 C 代码须带 .eh_frame / SEH"
+      ]
+    },
+    {
+      "name": "WRAPCFUNC 包装",
+      "subtitle": "BC_FUNCCW (wrapf)",
+      "badge": "补充",
+      "tone": "teal",
+      "cells": [
+        "每次进外部 C 函数多一层蹦床调用",
+        "仅捕获 C++ 异常转为 lua_error",
+        "C++ try/catch 拦住异常，不解决反向析构",
+        "不作用于 FFI 直调路径",
+        "需宿主主动调 luaJIT_setmode 注册"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_err.c:21-85、src/lj_frame.h、src/lj_dispatch.c:307-322 与 calc/07.py。"
+}

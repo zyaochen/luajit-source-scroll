@@ -1,0 +1,34 @@
+{
+  "type": "spacetime",
+  "title": "pcall与xpcall无异常热路径与双趟错误展开时序",
+  "subtitle": "FF pcall/xpcall 无异常时不压新 C 帧（约 2.5 ns）；出错时经 lj_err_run 查 errfunc 后展开回落 vm_unwind_ff_eh",
+  "badge": "时序流",
+  "width": 1240,
+  "lane_height": 92,
+  "nodes": [
+    {"id": "caller", "label": "Lua 调用方", "role": "发起 pcall/xpcall", "tone": "blue", "icon": "server"},
+    {"id": "ff", "label": "FF pcall/xpcall", "role": "vm_x64.dasc:1523", "tone": "green", "icon": "bolt"},
+    {"id": "callee", "label": "被保护函数", "role": "执行或抛错", "tone": "teal"},
+    {"id": "err", "label": "lj_err_run/throw", "role": "finderrfunc+展开", "tone": "red", "icon": "crash"}
+  ],
+  "messages": [
+    {"from": "caller", "to": "ff", "t1": 0.6, "t2": 1.4, "label": "跳入 FF (无新C帧)", "tone": "blue"},
+    {"from": "ff", "to": "callee", "t1": 1.8, "t2": 2.6, "label": "写 FRAME_PCALL 直跳", "tone": "green"},
+    {"from": "callee", "to": "ff", "t1": 3.0, "t2": 3.8, "label": "正常返回 vm_returnp", "tone": "green", "style": "dashed"},
+    {"from": "ff", "to": "caller", "t1": 4.0, "t2": 4.7, "label": "前置 true 零开销返回", "tone": "green"},
+    {"from": "callee", "to": "err", "t1": 5.5, "t2": 6.3, "label": "error() → lj_err_run", "tone": "red"},
+    {"from": "err", "to": "callee", "t1": 6.7, "t2": 7.5, "label": "xpcall 置 ERRERR 调 errf", "tone": "amber"},
+    {"from": "err", "to": "ff", "t1": 7.9, "t2": 8.7, "label": "lj_err_throw → unwind_ff", "tone": "red"},
+    {"from": "ff", "to": "caller", "t1": 8.9, "t2": 9.6, "label": "前置 false, msg 续跑", "tone": "amber"}
+  ],
+  "events": [
+    {"node": "ff", "t": 1.6, "label": "xpcall 换 f/errf", "tone": "teal", "kind": "dot", "pos": "above"},
+    {"node": "err", "t": 6.5, "label": "finderrfunc 回溯", "tone": "amber", "kind": "commit", "pos": "below"},
+    {"node": "err", "t": 7.7, "label": "关 upval 缩栈", "tone": "red", "kind": "commit", "pos": "below"}
+  ],
+  "callouts": [
+    {"node": "caller", "t": 2.6, "text": "左侧（0–5）：无异常快路径全程留在同一 CFRAME，约 2.5 ns。", "side": "top", "tone": "green"},
+    {"node": "err", "t": 8.6, "text": "右侧（5.5–9.6）：异常冷路径先查 errfunc 再沿保护帧展开。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/vm_x64.dasc:397-415, 514-534, 1523-1556 与 src/lj_err.c:836-908。"
+}

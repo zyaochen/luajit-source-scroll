@@ -1,0 +1,34 @@
+{
+  "type": "spacetime",
+  "title": "DWARF2两阶段展开：C++析构与Lua pcall双向互操作",
+  "subtitle": "LJ_UNWIND_EXT 经 _Unwind_RaiseException 走搜索与清理两趟遍历，使 C++ RAII 析构与 Lua pcall 无缝协同",
+  "badge": "异常展开",
+  "width": 1280,
+  "lane_height": 92,
+  "nodes": [
+    {"id": "throw", "label": "抛错点 (Lua/C++)", "role": "err_raise_ext / throw", "tone": "red", "icon": "crash"},
+    {"id": "libgcc", "label": "libgcc 展开器", "role": "_Unwind_Raise", "tone": "blue", "icon": "bolt"},
+    {"id": "cpp", "label": "中间 C++ 帧", "role": "__gxx_personality", "tone": "purple", "icon": "server"},
+    {"id": "vm", "label": "LuaJIT 性格函数", "role": "lj_err_unwind_dwarf", "tone": "green", "icon": "crown"}
+  ],
+  "messages": [
+    {"from": "throw", "to": "libgcc", "t1": 0.6, "t2": 1.4, "label": "LUAJIT2\\0 发起展开", "tone": "red"},
+    {"from": "libgcc", "to": "cpp", "t1": 1.7, "t2": 2.4, "label": "P1 SEARCH: 查 catch", "tone": "blue"},
+    {"from": "cpp", "to": "libgcc", "t1": 2.6, "t2": 3.3, "label": "仅析构 → CONTINUE", "tone": "purple", "style": "dashed"},
+    {"from": "libgcc", "to": "vm", "t1": 3.6, "t2": 4.3, "label": "P1: err_unwind(0)", "tone": "blue"},
+    {"from": "vm", "to": "libgcc", "t1": 4.5, "t2": 5.2, "label": "命中 → HANDLER_FOUND", "tone": "green", "style": "dashed"},
+    {"from": "libgcc", "to": "cpp", "t1": 5.9, "t2": 6.7, "label": "P2 CLEANUP: ~RAII()", "tone": "purple"},
+    {"from": "libgcc", "to": "vm", "t1": 7.3, "t2": 8.1, "label": "P2: err_unwind(code)", "tone": "blue"},
+    {"from": "vm", "to": "libgcc", "t1": 8.5, "t2": 9.4, "label": "SetIP → INSTALL", "tone": "green"}
+  ],
+  "events": [
+    {"node": "vm", "t": 4.4, "label": "C++异常转\"C++ exception\"", "tone": "teal", "kind": "dot", "pos": "below"},
+    {"node": "cpp", "t": 6.8, "label": "释放锁与句柄无泄漏", "tone": "purple", "kind": "commit", "pos": "below"},
+    {"node": "vm", "t": 8.3, "label": "MCode 走 err_unwind_jit", "tone": "amber", "kind": "dot", "pos": "below"}
+  ],
+  "callouts": [
+    {"node": "throw", "t": 3.0, "text": "Phase 1（0.6–5.2）只读查 .eh_frame 不修改任何栈槽。", "side": "top", "tone": "blue"},
+    {"node": "throw", "t": 7.6, "text": "Phase 2（5.9–9.4）逐帧执行 C++ 析构并落入 unwind_eh 着陆点。", "side": "top", "tone": "green"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_err.c:409-548、src/vm_x64.dasc:5000-5038 与 luajit.org/extensions.html。"
+}

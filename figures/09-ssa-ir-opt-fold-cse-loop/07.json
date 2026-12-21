@@ -1,0 +1,72 @@
+{
+  "type": "log_tape",
+  "title": "NARROW栈机反向传播：把浮点索引链压成单条整型ADD",
+  "subtitle": "lj_opt_narrow.c 借 256 槽嵌入式栈机与 16 槽轮询缓存，将 t[i+1] 的高延迟浮点转换连根拔除",
+  "badge": "降窄演变",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "(a) 原始录制 IR（单数字模式）vs 反向传播后 IR：t[i+1] 消除 2 次类型转换与 1 次溢出守卫",
+      "replicas": [
+        {
+          "label": "录制初态",
+          "role": "FP 算术 + 索引转整",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "i: INT (FORL)", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "CONV num.int i", "state": "uncommitted"},
+            {"idx": 3, "term": 3, "cmd": "ADD num #2 1.0", "state": "uncommitted"},
+            {"idx": 4, "term": 4, "cmd": "CONV int.num #3", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "降窄终态",
+          "role": "ABC 接管 +-2^30 溢出",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "i: INT (FORL)", "state": "committed"},
+            {"idx": 2, "term": 5, "cmd": "ADD int i +1", "state": "committed"},
+            {"idx": 3, "term": 6, "cmd": "ABC asize #5", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "原 #2/#3 无人引用后交由 DCE 清为 NOP；无符号 ABC 自动拦截 +1 溢出绕回（2^31-1 + 1 -> 0x80000000 >= 2^27+1）"
+    },
+    {
+      "label": "(b) NarrowConv.stack[256]（1,024 B，红区 4 槽，最大深度 100）采集与发射双阶段纸带",
+      "replicas": [
+        {
+          "label": "阶段1 · 递归采集",
+          "role": "count <= 1 才提交",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "NARROW_REF i", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "NARROW_INT", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "imm32 = 1", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "IR_ADD (#3)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "阶段2 · 栈机发射",
+          "role": "就地复用 stack[]",
+          "icon": "clock",
+          "tone": "teal",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "push i", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "push KINT 1", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "emit ADD -> bpc", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "最外层常量偏移落入 +-2^30 (0x40000000) 时置 guardot=0 省掉 ADDOV；结果写入 16 槽轮询缓存 BPropEntry (128 B)"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_opt_narrow.c:103-422、src/lj_jit.h:315-322 及 calc/09.py。"
+}

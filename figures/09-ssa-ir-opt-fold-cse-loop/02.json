@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "IRIns双向剖面：64位定长槽以REF_BIAS为轴向两端生长",
+  "subtitle": "零指针连续数组让常量驻留、指令拓扑序与 opcode 跳表全靠 16 位下标直算，单缓存行装入 8 条指令",
+  "badge": "内存剖面",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "(a) 线性双向 IR 缓冲区布局（初始 32 槽 = 256 B：下 8 槽常量 + 上 24 槽指令；默认上限 4,500 槽 = 36,000 B）",
+      "replicas": [
+        {
+          "label": "负方向 · 常量区",
+          "role": "J->cur.nk 向下生长",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 32761, "cmd": "KNUM (双槽)", "state": "committed"},
+            {"idx": 2, "term": 32763, "cmd": "KGC (GC64双)", "state": "committed"},
+            {"idx": 3, "term": 32764, "cmd": "KINT 1", "state": "committed"},
+            {"idx": 4, "term": 32765, "cmd": "TRUE/FALSE/NIL", "state": "committed"}
+          ]
+        },
+        {
+          "label": "正方向 · 指令区",
+          "role": "J->cur.nins 向上生长",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 32768, "cmd": "REF_BASE", "state": "committed"},
+            {"idx": 2, "term": 32769, "cmd": "0001 SLOAD", "state": "committed"},
+            {"idx": 3, "term": 32770, "cmd": "0002 FLOAD", "state": "committed"},
+            {"idx": 4, "term": 32771, "cmd": "0003 ADD", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "REF_BIAS = 0x8000 (32,768)：irref_isk(ref) 仅需单条比较 ref < 0x8000，常量与 16 位字面量统一落于下界"
+    },
+    {
+      "label": "(b) 单条 64 位 union IRIns（8 B）与 32 位 TRef（4 B）位域复用剖面",
+      "replicas": [
+        {
+          "label": "IRIns 8 字节",
+          "role": "优化期 -> 汇编期复用",
+          "icon": "bolt",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "op1 (16b)", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "op2 (16b)", "state": "committed"},
+            {"idx": 3, "term": 32, "cmd": "t(8b)|o(8b)", "state": "committed"},
+            {"idx": 4, "term": 48, "cmd": "prev -> r|s", "state": "committed"}
+          ]
+        },
+        {
+          "label": "TRef 4 字节",
+          "role": "录制栈槽暂存",
+          "icon": "clock",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "ref (16b)", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "flags (8b)", "state": "committed"},
+            {"idx": 3, "term": 24, "cmd": "irt (8b)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "prev (16b) 在优化期串起 J->chain[op] 跳表；进汇编器后立即就地覆写为物理寄存器 r (8b) 与溢出槽 s (8b)"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_ir.h:463-580、src/lj_ir.c:73-114 及 calc/09.py。"
+}

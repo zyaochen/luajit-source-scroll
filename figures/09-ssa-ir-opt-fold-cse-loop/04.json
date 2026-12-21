@@ -1,0 +1,33 @@
+{
+  "type": "state_machine",
+  "title": "FOLD四阶通配引擎：380条规则两次探测直达终态",
+  "subtitle": "buildvm_fold 编译期生成 4,008 B 半完美哈希表，运行时按四阶掩码迭代收敛直至交接 CSE 或落盘",
+  "badge": "状态机",
+  "width": 1240,
+  "row_height": 140,
+  "states": [
+    {"id": "key", "label": "拼 24 位查询键", "sub": "(op<<17)|(left<<10)|right", "row": 0, "col": 0, "tone": "blue", "icon": "bolt"},
+    {"id": "probe", "label": "四阶掩码查表", "sub": "00000->1fc00->003ff->1ffff", "row": 0, "col": 1, "tone": "amber", "icon": "server"},
+    {"id": "run", "label": "执行 fold_func[i]", "sub": "160 函数（146内+14外）", "row": 0, "col": 2, "tone": "purple", "icon": "crown"},
+    {"id": "cse", "label": "转交 lj_opt_cse", "sub": "any==0xfffff 穷尽未命中", "row": 1, "col": 0, "tone": "teal", "icon": "clock"},
+    {"id": "ret", "label": "直接返 TRef/常量", "sub": "LEFT/RIGHT/KINT/DROP", "row": 1, "col": 1, "tone": "green", "icon": "crown"},
+    {"id": "fail", "label": "触发 GFAIL 中止", "sub": "FAILFOLD -> LJ_TRERR_GFAIL", "row": 1, "col": 2, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "key", "to": "probe", "label": "any = 0", "tone": "blue"},
+    {"from": "probe", "to": "run", "label": "h 或 h+1 命中", "tone": "amber"},
+    {"from": "probe", "to": "probe", "label": "未中：推进 any", "tone": "slate"},
+    {"from": "probe", "to": "cse", "label": "4 阶均未命中", "tone": "teal"},
+    {"from": "run", "to": "probe", "label": "NEXTFOLD 继续放宽", "tone": "amber", "dashed": true, "curve": 28},
+    {"from": "run", "to": "key", "label": "RETRYFOLD 原地重算", "tone": "blue", "dashed": true, "curve": -42},
+    {"from": "run", "to": "ret", "label": "ref>=MAX_FOLD/KINT/DROP", "tone": "green"},
+    {"from": "run", "to": "fail", "label": "FAILFOLD 必败守卫", "tone": "red"}
+  ],
+  "guards_title": "FOLD 规则三条硬不变量（lj_opt_fold.c:95-133）",
+  "guards": [
+    "保目的类型：整数常量一律用 INTFOLD()，浮点一律用 lj_ir_knum()，禁用混合 lj_ir_knumint()",
+    "PHI 与 GC 屏障：改写左/右操作数前须过 PHIBARRIER(ir)，跨 IR_LOOP 折叠写屏障与 UREFO 须查 gcstep_barrier()",
+    "单调收敛性：代数与交换律规则（如 op1 < op2 时交换右移常量）单向收敛，杜绝 RETRYFOLD 死循环"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_opt_fold.c:33-168, 2536-2609、src/host/buildvm_fold.c 及 calc/09.py。"
+}

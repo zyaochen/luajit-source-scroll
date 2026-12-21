@@ -1,0 +1,52 @@
+{
+  "type": "log_tape",
+  "title": "128字节热度表剖面：PC折叠如何以借位下溢点燃录制",
+  "subtitle": "GG_State.hotcount[64] 紧贴 dispatch[-128] 排布，周期 256 B 映射与借位触发演化",
+  "badge": "LJT-08",
+  "width": 1280,
+  "panels": [
+    {
+      "label": "阶段A：lj_dispatch_init_hotcount 初始化（全64槽=111，占2条64 B缓存行）",
+      "replicas": [
+        {
+          "label": "GG->hotcount[0..7]",
+          "role": "DISPATCH - 128 B",
+          "tone": "slate",
+          "entries": [
+            {"idx": 0, "cmd": "111 (-128)", "state": "normal"},
+            {"idx": 1, "cmd": "111 (-126)", "state": "normal"},
+            {"idx": 2, "cmd": "111 (-124)", "state": "normal"},
+            {"idx": 3, "cmd": "111 (-122)", "state": "normal"},
+            {"idx": 4, "cmd": "111 (-120)", "state": "normal"},
+            {"idx": 5, "cmd": "111 (-118)", "state": "normal"},
+            {"idx": 6, "cmd": "111 (-116)", "state": "normal"},
+            {"idx": 7, "cmd": "111 (-114)", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "start = hotloop * 2 - 1 = 111；索引 = (PC >> 2) & 63，汇编等价 (PC >> 1) & 0x7e"
+    },
+    {
+      "label": "阶段B：循环BC_FORL执行第56趟（槽2: 1-2 借位下溢）与256 B步长碰撞（槽5两PC共享）",
+      "replicas": [
+        {
+          "label": "GG->hotcount[0..7]",
+          "role": "sub word [DISPATCH+reg-128], 2",
+          "tone": "blue",
+          "entries": [
+            {"idx": 0, "cmd": "冷槽 111", "state": "normal"},
+            {"idx": 1, "cmd": "FUNCF×40: 71", "state": "normal"},
+            {"idx": 2, "cmd": "FORL#56 CF=1", "state": "committed"},
+            {"idx": 3, "cmd": "冷槽 111", "state": "normal"},
+            {"idx": 4, "cmd": "LOOP×20: 71", "state": "normal"},
+            {"idx": 5, "cmd": "PC1+PC2碰撞", "state": "conflict"},
+            {"idx": 6, "cmd": "冷槽 111", "state": "normal"},
+            {"idx": 7, "cmd": "退避 72->144", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "槽2触发jb ->vm_hotloop后lj_trace_hot重置为112（后续57趟触发）；槽5因PC差256 B双倍扣减；槽7被penalty_pc写入退避初值"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_dispatch.h:72-129、src/vm_x64.dasc:332-346、src/lj_trace.c:397-419、791 与 calc/08.py。"
+}

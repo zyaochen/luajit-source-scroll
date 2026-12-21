@@ -1,0 +1,34 @@
+{
+  "type": "state_machine",
+  "title": "Trace状态机闭环：录制优化汇编补丁与指数退避流转",
+  "subtitle": "lj_trace.c trace_state() 驱动的六态流转、cpcall 异常拦截与 HotPenalty 黑名单出口",
+  "badge": "LJT-08",
+  "width": 1280,
+  "row_height": 160,
+  "states": [
+    {"id": "idle", "label": "LJ_TRACE_IDLE", "sub": "值=0 · 解释器+hotcount计数", "row": 0, "col": 0, "tone": "slate", "icon": "clock"},
+    {"id": "start", "label": "LJ_TRACE_START", "sub": "trace_start分配traceno与快照0", "row": 0, "col": 1, "tone": "blue", "icon": "bolt"},
+    {"id": "rec", "label": "RECORD / RECORD_1ST", "sub": "lj_record_ins逐条录BC->IR", "row": 0, "col": 2, "tone": "blue", "icon": "server"},
+    {"id": "end", "label": "LJ_TRACE_END", "sub": "DCE->LOOP->SPLIT->SINK", "row": 1, "col": 2, "tone": "green", "icon": "crown"},
+    {"id": "asm", "label": "LJ_TRACE_ASM", "sub": "lj_asm_trace+trace_stop补丁", "row": 1, "col": 1, "tone": "green", "icon": "bolt"},
+    {"id": "err", "label": "LJ_TRACE_ERR", "sub": "trace_abort+penalty_pc/黑名单", "row": 1, "col": 0, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "idle", "to": "start", "label": "hotloop/hotexit/stitch", "tone": "blue", "curve": -0.22},
+    {"from": "start", "to": "rec", "label": "切跳表vm_record", "tone": "blue"},
+    {"from": "rec", "to": "end", "label": "lj_record_stop成环/链接", "tone": "green"},
+    {"from": "end", "to": "rec", "label": "lj_opt_loop失败续录", "tone": "amber", "dashed": true, "curve": 0.35},
+    {"from": "end", "to": "asm", "label": "优化通过", "tone": "green"},
+    {"from": "asm", "to": "idle", "label": "mcode_commit+恢复跳表", "tone": "green", "curve": 0.12},
+    {"from": "rec", "to": "err", "label": "lj_trace_err / 异步abort", "tone": "red", "dashed": true, "curve": -0.15},
+    {"from": "err", "to": "asm", "label": "MCODELM换区重试", "tone": "amber", "dashed": true, "curve": 0.28},
+    {"from": "err", "to": "idle", "label": "退避72..60000或黑名单", "tone": "red"}
+  ],
+  "guards_title": "状态机安全守卫（lj_trace.c:685-783）",
+  "guards": [
+    "全流程包在 lj_vm_cpcall 保护帧中，任一阶段抛出异常即转入 LJ_TRACE_ERR 清理半成品 Trace 与 MCode。",
+    "trace_start 若遇 trace_findfree()==0（触顶 maxtrace），直接触发 lj_trace_flushall() 并静默退回 IDLE。",
+    "退回 IDLE 前必须调用 lj_dispatch_update 恢复静态跳表与 hotcount；DOWNREC 异常可从 BC_RET* 重启根录。"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_jit.h:144-153、src/lj_trace.c:590-783。"
+}

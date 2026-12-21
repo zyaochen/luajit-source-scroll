@@ -1,0 +1,49 @@
+{
+  "type": "quorum_ring",
+  "title": "双栈链耦合结构：Lua虚拟栈与CFRAME原生链协同",
+  "subtitle": "lua_State->cframe 串起原生 C 栈帧（80 B/x64），并与虚拟栈上的 FRAME_C / FRAME_CP / FRAME_PCALL 一一配对",
+  "badge": "双栈拓扑",
+  "width": 1280,
+  "body_height": 520,
+  "mode": "quorum",
+  "center_label": "双链步进守恒",
+  "center_sub": "每越 1 个 C/CP 帧必须同步 cframe_prev",
+  "nodes": [
+    {"id": "L", "label": "lua_State L", "tag": "cframe | base", "x": 0.10, "y": 0.48, "tone": "blue", "icon": "crown"},
+    {"id": "cf2", "label": "CFRAME #2", "tag": "vm_call (bit0=0)", "x": 0.34, "y": 0.18, "tone": "amber", "icon": "server"},
+    {"id": "cf1", "label": "CFRAME #1", "tag": "vm_resume (bit0=1)", "x": 0.65, "y": 0.18, "tone": "green", "icon": "bolt"},
+    {"id": "cf0", "label": "NULL 链尾", "tag": "顶层/无保护", "x": 0.90, "y": 0.28, "tone": "slate"},
+    {"id": "f_lua2", "label": "FRAME_LUA", "tag": "PC 00", "x": 0.24, "y": 0.84, "tone": "teal"},
+    {"id": "f_c", "label": "FRAME_C", "tag": "delta|001", "x": 0.46, "y": 0.72, "tone": "amber"},
+    {"id": "f_pcall", "label": "FRAME_PCALL", "tag": "delta|110", "x": 0.68, "y": 0.86, "tone": "green"},
+    {"id": "f_cp", "label": "FRAME_CP", "tag": "delta|101", "x": 0.90, "y": 0.70, "tone": "blue"}
+  ],
+  "groups": [
+    {"label": "原生 C 栈 CFRAME 链（80 B x64 EXT / 208 B ARM64）", "members": ["cf2", "cf1", "cf0"], "tone": "blue"},
+    {"label": "Lua 虚拟栈帧链（L->base-1 向低地址回溯）", "members": ["f_lua2", "f_c", "f_pcall", "f_cp"], "tone": "teal"}
+  ],
+  "edges": [
+    {"from": "L", "to": "cf2", "label": "L->cframe", "tone": "blue"},
+    {"from": "cf2", "to": "cf1", "label": "SAVE_CFRAME", "tone": "blue"},
+    {"from": "cf1", "to": "cf0", "label": "prev=NULL", "tone": "slate", "dashed": true},
+    {"from": "L", "to": "f_lua2", "label": "L->base-1", "tone": "teal"},
+    {"from": "f_lua2", "to": "f_c", "label": "frame_prevl", "tone": "teal"},
+    {"from": "f_c", "to": "f_pcall", "label": "frame_prevd", "tone": "teal"},
+    {"from": "f_pcall", "to": "f_cp", "label": "frame_prevd", "tone": "teal"},
+    {"from": "cf2", "to": "f_c", "label": "配对 C 边界", "tone": "amber", "dashed": true},
+    {"from": "cf1", "to": "f_cp", "label": "配对 CP 边界", "tone": "green", "dashed": true}
+  ],
+  "side_notes": [
+    {
+      "title": "低 2 位指针复用",
+      "text": "16 字节对齐的 CFRAME 指针把 bit0 留给 CFRAME_RESUME（允许 yield），bit1 留给 CFRAME_UNWIND_FF（返回 FF pcall），cframe_raw 抹去低 2 位。",
+      "tone": "blue"
+    },
+    {
+      "title": "脱节即崩溃",
+      "text": "LuaJIT#601 中 finderrfunc 越过继承态 FRAME_CP 时漏走 cf=cframe_prev(cf)，导致两条链错位并触发越界读 SEGV。",
+      "tone": "red"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_frame.h:159-296、src/lj_err.c:109-192 与 src/vm_x64.dasc:575-683。"
+}

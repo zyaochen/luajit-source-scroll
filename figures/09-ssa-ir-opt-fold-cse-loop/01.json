@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "SSA IR四级流式管道：从图节点到单遍线性优化",
+  "subtitle": "LuaJIT 放弃 HIR/MIR/LIR 多层图构建，用 64 位双向数组在字节码录制瞬间同步完成核心优化",
+  "badge": "演进链",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "基线 · 传统方法 JIT",
+      "title": "多层图节点与全量 CFG",
+      "problem": "需维护 HIR/MIR/LIR、基本块前驱后继与支配树",
+      "breakthrough": "支持复杂分支合并与跨基本块全局数据流分析",
+      "new_pain": "每节点约 64 B 指针跳转密集，冷启动编译耗时长",
+      "tone": "slate"
+    },
+    {
+      "era": "数据结构 · 双向数组",
+      "title": "64 位 IRIns + 分离链",
+      "problem": "动态语言热 Trace 为线性单路径，构建图结构纯属浪费",
+      "breakthrough": "以 REF_BIAS=0x8000 向两端生长，chain[101] 仅 202 B",
+      "new_pain": "单 Trace 受 16 位索引上限约束，须控在 32,767 槽内",
+      "tone": "blue"
+    },
+    {
+      "era": "在线管道 · 录即优化",
+      "title": "FOLD + AA/FWD/DSE + CSE",
+      "problem": "多遍独立扫描重复解引用与重建哈希表拖慢编译",
+      "breakthrough": "380 条规则编入 4,008 B 半完美表，每指令即时折叠消歧",
+      "new_pain": "规则须保目的类型且单调收敛，漏屏障即引发误删",
+      "tone": "amber"
+    },
+    {
+      "era": "收官 · 剥离与降窄",
+      "title": "NARROW + DCE + LOOP",
+      "problem": "动态语言 Guard 控制依赖链让传统 LICM 几乎无法外提",
+      "breakthrough": "单次复制替换重灌管道，自动外提不变量与 Guard 并产 PHI",
+      "new_pain": "循环体存在一份前置预热拷贝，类型抖动须回滚展开",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "录制期 On-the-fly 阶段",
+      "detail": "emitir 直入 FOLD -> MEM(AA/FWD/DSE) -> NARROW -> CSE，零额外遍历",
+      "tone": "teal"
+    },
+    {
+      "title": "LJ_TRACE_END 离线阶段",
+      "detail": "仅当自环闭合时跑 DCE -> LOOP 剥离，随后进入 SPLIT 与 SINK",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "260 槽典型热 Trace 仅占 2,080 B（33 条缓存行），压缩至传统 64 B 图节点 IR 的 1/8，换来微秒级编完即跑。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：Mike Pall lua-l 2009-11/msg00089、LuaJIT b82d612fe6 src/lj_ir.h、lj_opt_fold.c、lj_opt_loop.c 及 calc/09.py。"
+}

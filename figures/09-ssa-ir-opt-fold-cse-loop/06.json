@@ -1,0 +1,29 @@
+{
+  "type": "decision_tree",
+  "title": "AA别名分析决策树：如何零图结构判清表与指针冲突",
+  "subtitle": "lj_opt_mem.c 依靠高层 Lua 语义（键常量、偏移算术、键类型与逃逸扫描）返回精确三值结果",
+  "badge": "决策树",
+  "width": 1260,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "两条引用 refa 与 refb 是否相等？", "detail": "aa_ahref / aa_xref / aa_fref 快速入口", "tone": "blue"},
+    {"id": "r_must1", "kind": "recommend", "label": "ALIAS_MUST：直接转发或 DSE", "detail": "S2L 返回 store->op2；DSE 删同值新写或无守卫旧写", "tone": "green"},
+    {"id": "q2", "kind": "question", "label": "键 ka/kb 是否同键或两异常量？", "detail": "KSLOT 先解包真实键，再比键引用与常量属性", "tone": "blue"},
+    {"id": "r_no1", "kind": "recommend", "label": "ALIAS_NO：继续逆扫链", "detail": "两异常量键或异字段/异键类型绝不别名", "tone": "teal"},
+    {"id": "q3", "kind": "question", "label": "同键同表，或 AREF 偏移/HREF 类型可消歧？", "detail": "t[base+o1] vs t[base+o2]；或 H 表不同键类型", "tone": "amber"},
+    {"id": "r_no2", "kind": "recommend", "label": "ALIAS_NO：偏移/类型无交集", "detail": "数组异偏移或哈希异类型键跳过冲突", "tone": "teal"},
+    {"id": "q4", "kind": "question", "label": "两表/两 CNEW 至少一方为新分配且未逃逸？", "detail": "aa_table / aa_cnew 调 aa_escape 扫中间写指令", "tone": "purple"},
+    {"id": "r_no3", "kind": "recommend", "label": "ALIAS_NO：独立新分配无逃逸", "detail": "两独立 TNEW/TDUP 或未存入他处的分配绝不别名", "tone": "green"},
+    {"id": "r_may", "kind": "antipattern", "label": "ALIAS_MAY：截断转发 lim = ref", "detail": "保守停扫 S2L，L2L 仅限冲突写之后；DSE 放弃删旧写", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "r_must1", "label": "refa == refb", "tone": "green"},
+    {"from": "q1", "to": "q2", "label": "不同引用", "tone": "blue"},
+    {"from": "q2", "to": "r_no1", "label": "两异常量键", "tone": "teal"},
+    {"from": "q2", "to": "q3", "label": "同键或含动态键", "tone": "amber"},
+    {"from": "q3", "to": "r_no2", "label": "同基址异偏移/异键型", "tone": "teal"},
+    {"from": "q3", "to": "q4", "label": "无法仅凭键消歧", "tone": "purple"},
+    {"from": "q4", "to": "r_no3", "label": "双方新分配或未逃逸", "tone": "green"},
+    {"from": "q4", "to": "r_may", "label": "同表动态键或已逃逸", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_opt_mem.c:35-159, 602-612, 713-786。"
+}

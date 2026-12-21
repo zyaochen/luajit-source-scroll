@@ -1,0 +1,75 @@
+{
+  "type": "log_tape",
+  "title": "虚拟栈四段寻址：正负索引与四类伪索引精确映射",
+  "subtitle": "lua_State 连续 TValue（8 B）栈槽与 index2adr 在正索引、负索引和伪索引之间的边界隔离",
+  "badge": "内存剖面",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "(a) lua_State 虚拟栈物理布局（LJ_FR2=1，每槽 8 B；初始 40+1+8=49 槽 = 392 B，上限 65,500 槽）",
+      "replicas": [
+        {
+          "label": "调用帧与活动区",
+          "role": "stack → top",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": "base-2", "cmd": "func (GC)", "state": "committed"},
+            {"idx": 2, "term": "base-1", "cmd": "PC/ftsz", "state": "committed"},
+            {"idx": 3, "term": "idx +1", "cmd": "base[0]/-N", "state": "committed"},
+            {"idx": 4, "term": "idx +2", "cmd": "base[1]", "state": "committed"},
+            {"idx": 5, "term": "idx -1", "cmd": "top-1", "state": "committed"}
+          ]
+        },
+        {
+          "label": "预留与越界护栏",
+          "role": "top → stacksize",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": "top", "cmd": "空闲起槽", "state": "normal"},
+            {"idx": 2, "term": "maxstack", "cmd": "安全上限", "state": "committed"},
+            {"idx": 3, "term": "+8 槽", "cmd": "STACK_EXTRA", "state": "committed"},
+            {"idx": 4, "term": "+41 槽", "cmd": "ERREX 急救", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "C 函数单次最大栈深度 LUAI_MAXCSTACK = 8,000 槽，距 LUA_REGISTRYINDEX（-10000）保留 1,999 槽安全隔离带"
+    },
+    {
+      "label": "(b) index2adr 伪索引路由（idx <= -10000 不走虚拟栈，直接访问全局表或 C 闭包 upvalue 数组）",
+      "replicas": [
+        {
+          "label": "伪索引映射",
+          "role": "lj_api.c:34-62",
+          "icon": "bolt",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": "-10000", "cmd": "REGISTRY", "state": "committed"},
+            {"idx": 2, "term": "-10001", "cmd": "ENVIRON*", "state": "committed"},
+            {"idx": 3, "term": "-10002", "cmd": "GLOBALS*", "state": "committed"},
+            {"idx": 4, "term": "-10002-i", "cmd": "upval[i-1]", "state": "committed"}
+          ]
+        },
+        {
+          "label": "边界陷阱",
+          "role": "需注意的语义",
+          "icon": "crash",
+          "tone": "amber",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": "tmptv", "cmd": "GLB/ENV复写", "state": "conflict"},
+            {"idx": 2, "term": "idx > top", "cmd": "返回 niltv", "state": "normal"},
+            {"idx": 3, "term": "idx == 0", "cmd": "APICHECK崩", "state": "conflict"},
+            {"idx": 4, "term": "i > nup", "cmd": "返回 niltv", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "LUA_GLOBALSINDEX 与 LUA_ENVIRONINDEX 共用 G(L)->tmptv 临时槽，连续取两次指针会互相覆盖；写 upvalue 必触发 lj_gc_barrier"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_api.c:34-87、src/lua.h:36-40、src/luaconf.h:91-92、src/lj_state.c:36-60 与 calc/07.py。"
+}

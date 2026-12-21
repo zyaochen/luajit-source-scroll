@@ -1,0 +1,34 @@
+{
+  "type": "spacetime",
+  "title": "LOOP复制替换剥离：一轮重放同时完成LICM与PHI合成",
+  "subtitle": "LJ_TRACE_END 先跑 Pre-LOOP DCE，再以 IR_LOOP 为界重放整条指令流，借现有管道免费外提不变量与守卫",
+  "badge": "剥离时序",
+  "width": 1240,
+  "lane_height": 74,
+  "nodes": [
+    {"id": "end", "label": "trace_state", "role": "LJ_TRACE_END", "tone": "slate", "icon": "server"},
+    {"id": "dce", "label": "lj_opt_dce", "role": "Pre-LOOP 清死码", "tone": "amber", "icon": "clock"},
+    {"id": "unroll", "label": "loop_unroll", "role": "subst[] 复制替换", "tone": "blue", "icon": "bolt"},
+    {"id": "pipe", "label": "FOLD/CSE/FWD", "role": "复用在线管道", "tone": "teal", "icon": "crown"},
+    {"id": "phi", "label": "loop_emit_phi", "role": "5 遍剪枝 PHI", "tone": "green", "icon": "server"}
+  ],
+  "messages": [
+    {"from": "end", "to": "dce", "t1": 0, "t2": 1, "label": "自环闭合：先清死码与死转换", "tone": "amber"},
+    {"from": "dce", "to": "unroll", "t1": 1, "t2": 2, "label": "标活 Snap -> 逆扫置 NOP 重链", "tone": "amber"},
+    {"from": "unroll", "to": "pipe", "t1": 3, "t2": 4, "label": "发射 IR_LOOP；逐条替换 op1/op2 重灌", "tone": "blue"},
+    {"from": "pipe", "to": "unroll", "t1": 4, "t2": 5, "label": "不变量/不变量 Guard 命中 CSE 留在前段", "tone": "teal", "dashed": true},
+    {"from": "pipe", "to": "unroll", "t1": 6, "t2": 7, "label": "变体回指 ref < invar：登记 PHI 候选", "tone": "blue", "dashed": true},
+    {"from": "unroll", "to": "phi", "t1": 8, "t2": 9, "label": "同步替换 Snapshot 并去重冗余快照", "tone": "green"},
+    {"from": "phi", "to": "end", "t1": 9, "t2": 10, "label": "5 遍剪出最小 PHI (<=64) 挂于循环尾", "tone": "green"},
+    {"from": "unroll", "to": "end", "t1": 11, "t2": 12, "label": "遇 TYPEINS/GFAIL：loop_undo 回滚续录", "tone": "red", "dashed": true}
+  ],
+  "events": [
+    {"node": "unroll", "t": 3, "label": "emit IR_LOOP", "tone": "blue", "kind": "commit", "pos": "above"},
+    {"node": "pipe", "t": 5, "label": "免费 LICM + ABC", "tone": "teal", "kind": "dot", "pos": "above"},
+    {"node": "end", "t": 12, "label": "instunroll-- (默认4)", "tone": "red", "kind": "crash", "pos": "below"}
+  ],
+  "callouts": [
+    {"node": "phi", "t": 9, "text": "PHI 置于循环体尾部而非头部，汇编器逆扫一次即识别循环携带寄存器", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_trace.c:725-745、src/lj_opt_dce.c 及 src/lj_opt_loop.c:104-447。"
+}

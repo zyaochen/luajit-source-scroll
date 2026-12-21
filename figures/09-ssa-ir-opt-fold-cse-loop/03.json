@@ -1,0 +1,66 @@
+{
+  "type": "matrix_diff",
+  "title": "图节点IR与线性双向IR：编译延迟与缓存密度五维对照",
+  "subtitle": "为什么 LuaJIT 能以单遍流式编译器跑出媲美重量级多遍后端的热循环机器码",
+  "badge": "对照矩阵",
+  "width": 1310,
+  "name_col_title": "IR 架构路线",
+  "name_col_width": 210,
+  "columns": ["单节点体量", "控制流与拓扑", "CSE 与别名索引", "优化层级数", "编译期内存与延迟"],
+  "col_weights": [1.0, 1.15, 1.15, 1.0, 1.45],
+  "rows": [
+    {
+      "name": "LuaJIT 线性双向 SSA IR",
+      "subtitle": "64 位定长数组",
+      "badge": "主角",
+      "tone": "blue",
+      "cells": [
+        "8 B/条（64 位常量双槽 16 B），单缓存行装 8 条",
+        "隐式单路径 + Guard 侧退，数组下标即严格 SSA 拓扑序",
+        "J->chain[101]（202 B）按 opcode 倒链，lim 剪枝免哈希",
+        "单层统一 IR，同槽携带表语义与底层寄存器提示",
+        "260 槽 Trace 仅占 2,080 B（33 缓存行），零 malloc 节点碎片"
+      ]
+    },
+    {
+      "name": "HotSpot C2 Sea-of-Nodes",
+      "subtitle": "图节点数据/控制双边",
+      "badge": "方法 JIT",
+      "tone": "amber",
+      "cells": [
+        "约 64 B+ 堆对象 + 输入输出动态边数组",
+        "显式 Region/If/Proj 控制节点与支配树",
+        "全局 GVN 哈希表 + Type 格迭代不动点",
+        "单海图经 Ideal -> Matcher -> MachNode 降级",
+        "260 节点约 16,640 B（8 倍体积），编译耗毫秒级"
+      ]
+    },
+    {
+      "name": "LLVM IR -> SelectionDAG",
+      "subtitle": "三层独立降级管道",
+      "badge": "AOT/重 JIT",
+      "tone": "slate",
+      "cells": [
+        "Instruction + User/Use 双向指针链约 64–96 B",
+        "显式 BasicBlock CFG + DominatorTree + LoopInfo",
+        "EarlyCSE/GVN 哈希表 + BasicAA/MemorySSA",
+        "LLVM IR -> SelectionDAG/GlobalISel -> MachineIR",
+        "遍数多、跨块分析强，适合长周期批编译而非热请求"
+      ]
+    },
+    {
+      "name": "V8 TurboFan Sea-of-Nodes",
+      "subtitle": "图 IR + 降级管线",
+      "badge": "动态方法 JIT",
+      "tone": "purple",
+      "cells": [
+        "Zone 分配图节点，附 Effect/Control 边与类型槽",
+        "显式控制链与副作用链，需专门调度器排布基本块",
+        "LoadElimination + RedundancyElimination 多遍图扫",
+        "JS 节点 -> Simplified -> Machine -> 指令选择",
+        "跨分支优化完整，但高编译内存促成 Maglev 中层引入"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_ir.h、Tarantool Wiki LuaJIT-SSA-IR、calc/09.py（64 B 节点为典型图 IR 示意基线）。"
+}

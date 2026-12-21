@@ -1,0 +1,33 @@
+{
+  "type": "decision_tree",
+  "title": "Trace链接决策：回环、侧枝嫁接与跨C拼接分流",
+  "subtitle": "lj_record.c 与 lj_ffrecord.c 在录制终止或遇阻时的五条工程出口",
+  "badge": "LJT-08",
+  "width": 1280,
+  "nodes": [
+    {"id": "q_start", "kind": "question", "label": "录制步进遇到循环/调用/NYI边界", "detail": "lj_record_ins 与 recff_nyi 分流入口", "tone": "blue"},
+    {"id": "q_loop", "kind": "question", "label": "回到自身startpc且栈深归零？", "detail": "framedepth + retdepth == 0", "tone": "blue"},
+    {"id": "r_loop", "kind": "recommend", "label": "LJ_TRLINK_LOOP 自环", "detail": "Root改写JFORL/JLOOP/JFUNCF，进Loop Peeling", "tone": "green"},
+    {"id": "q_side", "kind": "question", "label": "当前是Side Trace且遇已编译循环？", "detail": "J->parent != 0，命中JFORL/JLOOP/JFUNCF", "tone": "blue"},
+    {"id": "r_link", "kind": "recommend", "label": "LJ_TRLINK_ROOT 汇回父根", "detail": "尾跳直连根Trace mcode，由lj_asm_patchexit补丁父出口", "tone": "green"},
+    {"id": "q_cap", "kind": "question", "label": "触顶maxside=100或tryside=4？", "detail": "count >= hotexit(10)+tryside(4)=14", "tone": "amber"},
+    {"id": "r_interp", "kind": "antipattern", "label": "LJ_TRLINK_INTERP 止损回退", "detail": "停止嫁接并置SNAPCOUNT_DONE=255，该出口恒落解释器", "tone": "amber"},
+    {"id": "r_abort", "kind": "antipattern", "label": "Abort + HotPenalty 指数退避", "detail": "LLEAVE/LINNER/BLACKL退避72..60000，11次后黑名单", "tone": "red"},
+    {"id": "q_nyi", "kind": "question", "label": "命中未录制C/FF函数且允许拼接？", "detail": "nins >= minstitch+REF_BASE、Lua帧、非*M/特殊内建", "tone": "amber"},
+    {"id": "r_stitch", "kind": "recommend", "label": "LJ_TRLINK_STITCH 跨C拼接", "detail": "插lj_cont_stitch续体；返回后录下段并填prev->link", "tone": "green"},
+    {"id": "r_nyi_stop", "kind": "antipattern", "label": "TRACEUV中止或RETURN退回", "detail": "不足minstitch报TRACEUV退避；其余落LJ_TRLINK_RETURN", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q_start", "to": "q_loop", "label": "命中循环/返回", "tone": "blue"},
+    {"from": "q_start", "to": "q_nyi", "label": "命中C/NYI调用", "tone": "amber"},
+    {"from": "q_loop", "to": "r_loop", "label": "是（成环）", "tone": "green"},
+    {"from": "q_loop", "to": "q_side", "label": "否（跨循环）", "tone": "blue"},
+    {"from": "q_side", "to": "r_link", "label": "是（侧枝汇流）", "tone": "green"},
+    {"from": "q_side", "to": "q_cap", "label": "否（继续/受限）", "tone": "amber"},
+    {"from": "q_cap", "to": "r_interp", "label": "已达侧枝上限", "tone": "amber"},
+    {"from": "q_cap", "to": "r_abort", "label": "根迹遇内环LINNER/LLEAVE", "tone": "red"},
+    {"from": "q_nyi", "to": "r_stitch", "label": "满足拼接条件", "tone": "green"},
+    {"from": "q_nyi", "to": "r_nyi_stop", "label": "过短/不可拼", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_record.c:631-674、2918-2928，src/lj_ffrecord.c:110-188 与 src/lj_trace.c:504-572。"
+}
