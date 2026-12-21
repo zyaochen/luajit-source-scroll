@@ -1,0 +1,32 @@
+{
+  "type": "spacetime",
+  "title": "ffi.C符号解析：冷路径dlsym缓存与热路径常量折叠",
+  "subtitle": "首次访问穿行 dlsym 并写入 cl->cache；Trace 录制直接将符号指针折成编译期立即数",
+  "badge": "冷热对比",
+  "width": 1140,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "lua", "label": "Lua 热循环", "role": "ffi.C.foo(x)", "tone": "blue", "icon": "bolt"},
+    {"id": "clib", "label": "CLibrary", "role": "handle + cache", "tone": "teal", "icon": "server"},
+    {"id": "os", "label": "OS Loader", "role": "dlopen / dlsym", "tone": "amber", "icon": "clock"},
+    {"id": "jit", "label": "Trace JIT", "role": "crecord + FOLD", "tone": "green", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "clib", "t": 2.9, "kind": "dot", "label": "24 B GCcdata 入缓存", "tone": "teal"},
+    {"node": "jit", "t": 8.4, "kind": "dot", "label": "折为 IR_KINT64 常量", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "lua", "to": "clib", "t1": 0.6, "t2": 1.6, "label": "1. 冷路径 lj_clib_index", "mono": true, "tone": "amber"},
+    {"from": "clib", "to": "os", "t1": 1.7, "t2": 2.4, "label": "2. dlsym(RTLD_DEFAULT, sym)", "mono": true, "tone": "amber"},
+    {"from": "os", "to": "clib", "t1": 2.5, "t2": 3.1, "label": "3. 返回函数地址 p", "tone": "amber"},
+    {"from": "clib", "to": "lua", "t1": 3.3, "t2": 4.2, "label": "4. 返回缓存 cdata", "tone": "teal"},
+    {"from": "lua", "to": "jit", "t1": 5.2, "t2": 6.2, "label": "5. 录制 recff_clib_index", "mono": true, "tone": "blue"},
+    {"from": "jit", "to": "clib", "t1": 6.3, "t2": 7.1, "label": "6. 校验 cl->cache 非 nil", "tone": "blue"},
+    {"from": "clib", "to": "jit", "t1": 7.2, "t2": 8.0, "label": "7. 发射 IR_KGC + FLOAD", "mono": true, "tone": "green"},
+    {"from": "jit", "to": "lua", "t1": 8.6, "t2": 9.6, "label": "8. 循环内 0 dlsym 0 查表", "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "os", "t": 5.5, "text": "未命中缓存时 recff_clib_index 报 LJ_TRERR_NOCACHE 中止，回解释器填表后重录即命中。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：LuaJIT 2.1 src/lj_clib.c:342-394、src/lj_crecord.c:1632-1674 与 src/lj_opt_fold.c:2344"
+}

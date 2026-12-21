@@ -1,0 +1,32 @@
+{
+  "type": "spacetime",
+  "title": "结构体直访与64位整数借XLOAD与下沉消除堆装箱",
+  "subtitle": "热循环内字段偏移在录制期算死，CNEWI 与 FLOAD 跨 PHI 折叠并标为 RID_SINK，仅 Side Exit 物化",
+  "badge": "JIT 链路",
+  "width": 1240,
+  "lane_height": 90,
+  "nodes": [
+    {"id": "lua", "label": "Lua 热循环", "role": "p[i].ts + 1ULL", "tone": "slate", "icon": "bolt"},
+    {"id": "rec", "label": "lj_crecord", "role": "recff_cdata_index/arith", "tone": "blue", "icon": "server"},
+    {"id": "opt", "label": "FOLD / AA / SINK", "role": "fold + mem + sink", "tone": "teal", "icon": "crown"},
+    {"id": "asm", "label": "x86-64 / ARM64", "role": "asm_fusexref + mov", "tone": "green", "icon": "server"}
+  ],
+  "messages": [
+    {"from": "lua", "to": "rec", "t1": 0.6, "t2": 1.6, "label": "p[i].ts 触发 cdata __index", "tone": "blue"},
+    {"from": "rec", "to": "opt", "t1": 2.3, "t2": 3.4, "label": "CTYPEID 守卫 + XLOAD(base+i*32+8)", "tone": "blue"},
+    {"from": "lua", "to": "rec", "t1": 4.2, "t2": 5.1, "label": "acc = acc + ts (uint64_t)", "tone": "teal"},
+    {"from": "rec", "to": "opt", "t1": 5.4, "t2": 6.4, "label": "FLOAD(INT64)+ADD(U64)+CNEWI", "tone": "teal"},
+    {"from": "opt", "to": "asm", "t1": 7.2, "t2": 8.2, "label": "跨 PHI 折叠 CNEWI + 标 RID_SINK", "tone": "green"},
+    {"from": "asm", "to": "lua", "t1": 8.8, "t2": 9.6, "label": "单条 mov+add 寄存器直算", "tone": "green", "dashed": true}
+  ],
+  "events": [
+    {"node": "rec", "t": 1.9, "label": "编译期算死 fofs=8", "tone": "blue", "kind": "dot", "pos": "above"},
+    {"node": "opt", "t": 4.0, "label": "aa_xref 跳过冗余读", "tone": "teal", "kind": "dot", "pos": "below"},
+    {"node": "opt", "t": 6.8, "label": "fload_cdata_int64_cnew", "tone": "green", "kind": "commit", "pos": "above"},
+    {"node": "asm", "t": 8.5, "label": "mov rax,[rdx+rcx*8+8]", "tone": "green", "kind": "commit", "pos": "above"}
+  ],
+  "callouts": [
+    {"node": "asm", "t": 5.0, "text": "解释器每趟 24 B GCcdata（32 B chunk）；JIT 下沉后热循环 0 B 堆分配，仅退出口重建", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：LuaJIT/src/{lj_crecord,lj_opt_fold,lj_opt_mem,lj_opt_sink}.c 与 lj_asm_x86.h。"
+}

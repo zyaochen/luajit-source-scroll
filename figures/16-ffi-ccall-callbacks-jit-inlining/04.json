@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "三平台按值结构体分类：八字节、HFA与隐藏引用",
+  "subtitle": "同样一个 C 结构体，在三套 ABI 下可能走 GPR、拆进多个 FPR、压栈或隐式分配临时 cdata 传指针",
+  "badge": "ABI 对照",
+  "width": 1180,
+  "name_col_width": 190,
+  "name_col_title": "结构体样例",
+  "columns": ["System V AMD64", "ARM64 AAPCS64", "Windows x64", "易踩 ABI 坑"],
+  "rows": [
+    {
+      "name": "{ int a; float b; }",
+      "subtitle": "8 B 混合字段",
+      "badge": "INT 优先",
+      "tone": "blue",
+      "cells": [
+        "1 个 eightbyte: INT|SSE 归 INT，进 1 GPR",
+        "非 HFA 且 <=16 B，打包进 1 GPR (x0)",
+        "8 B 属 {1,2,4,8}，直接进 1 GPR (rcx)",
+        "同一八字节内整数压过浮点，绝不拆进 XMM"
+      ]
+    },
+    {
+      "name": "{ int a; double b; }",
+      "subtitle": "16 B 跨八字节",
+      "badge": "裂变寄存",
+      "tone": "teal",
+      "cells": [
+        "rcl[0]=INT, rcl[1]=SSE：1 GPR + 1 XMM",
+        "非 HFA 且 <=16 B，占 2 GPR (x0, x1)",
+        "16 B 非 2 的幂 <=8：隐式 cdata + 指针",
+        "SysV 任一类寄存耗尽则整块退栈（原子性）"
+      ]
+    },
+    {
+      "name": "{ double a[4]; }",
+      "subtitle": "32 B 浮点数组",
+      "badge": "#1357 事故",
+      "tone": "red",
+      "cells": [
+        ">16 B 直接归 MEM，按值压栈 32 B",
+        "4 个同质 double 为 HFA：进 d0..d3",
+        "32 B 隐式分配临时 cdata，传指针",
+        "旧版未展开数组误判非 HFA，写飞后续指针"
+      ]
+    },
+    {
+      "name": "{ float x[2][2]; }",
+      "subtitle": "16 B 多维数组",
+      "badge": "#1455 修复",
+      "tone": "purple",
+      "cells": [
+        "递归展开数组：2 eightbytes 进 2 XMM",
+        "while 剥离多维数组：HFA 进 s0..s3",
+        "16 B 隐式分配临时 cdata，传指针",
+        "含零长数组时 AAPCS64 排除 HFA 改走 GPR"
+      ]
+    },
+    {
+      "name": "packed { char; int; }",
+      "subtitle": "5 B 非对齐",
+      "badge": "非对齐退栈",
+      "tone": "amber",
+      "cells": [
+        "int 偏移 1 触 (ofs&(sz-1)) 归 MEM 压栈",
+        "非 HFA <=16 B 走 x0（需自然对齐规则）",
+        "5 B 不在 {1,2,4,8}，分配临时 cdata 传引用",
+        "跨平台 ABI 差异大，热路径宜改为传指针"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 src/lj_ccall.c:629-856、LuaJIT #1357 / #1455 与 calc/16.py"
+}

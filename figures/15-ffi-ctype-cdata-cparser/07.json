@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "按生命周期与对齐约束选择FFI构造与终结器路径",
+  "subtitle": "在 LuaJIT GC 堆、C 堆与 ffi.metatype 之间做清晰分工，避免悬空指针、GC 抖动与类型表泄漏",
+  "badge": "选型决策",
+  "width": 1240,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "对象生命周期归 Lua 管，还是需交 C 库跨回调持有？", "detail": "决定落 LuaJIT 堆还是 C malloc/外部池", "tone": "blue"},
+    {"id": "q2", "kind": "question", "label": "尺寸是否固定、<=128 B 且位于高频热循环内？", "detail": "决定能否触发 Allocation Sinking 与单条 mov", "tone": "teal"},
+    {"id": "q3", "kind": "question", "label": "外部资源是否必须确定性释放（fd / C 堆大块）？", "detail": "决定是否配显式 close + ffi.gc 兜底", "tone": "amber"},
+    {"id": "r1", "kind": "recommend", "label": "模块级 ffi.typeof + ffi.new 定长构造", "detail": "启动期单次 cdef，热循环可被 IR_CNEW 下沉为零堆分配", "tone": "green"},
+    {"id": "r2", "kind": "recommend", "label": "VLA 缓冲池复用或 string.buffer", "detail": "非定长 VLA 不可下沉，Worker 级复用规避 GC 分配风暴", "tone": "green"},
+    {"id": "r3", "kind": "recommend", "label": "C.malloc / 库创建 + 显式释放 + ffi.gc 兜底", "detail": "显式释放后须 ffi.gc(ptr, nil) 解绑 GCROOT_FFI_FIN 防二次释放", "tone": "blue"},
+    {"id": "r4", "kind": "recommend", "label": "ffi.metatype 绑定只读方法表（零实例字段税）", "detail": "写入 miscmap[-id]，仅在 struct 基型一次性注册，禁止重复调用", "tone": "teal"},
+    {"id": "a1", "kind": "antipattern", "label": "热路径传字符串给 ffi.new/cast 或裸函数 typedef", "detail": "反复走 lj_cparse；匿名 struct 与 CT_FUNC 永久吞噬 CTID_MAX 槽位", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "Lua 托管（不逃逸给 C 异步持留）", "tone": "blue"},
+    {"from": "q1", "to": "q3", "label": "交 C 库或超出 GC 堆治理范围", "tone": "amber"},
+    {"from": "q2", "to": "r1", "label": "是：定长小结构体/标量", "tone": "green"},
+    {"from": "q2", "to": "r2", "label": "否：大块/VLA 变长缓冲", "tone": "teal"},
+    {"from": "q2", "to": "a1", "label": "误把声明字符串写进热循环", "tone": "red"},
+    {"from": "q3", "to": "r3", "label": "需要外部句柄/C 堆回收", "tone": "blue"},
+    {"from": "q3", "to": "r4", "label": "需封装面向对象 C 结构体方法", "tone": "teal"}
+  ],
+  "note": "依据 LuaJIT/src/{lib_ffi,lj_cdata,lj_opt_sink}.c 与 OpenResty lua-resty-core 实践整理。"
+}

@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "IR_CALLXS链路：折叠地址直发call rel32",
+  "subtitle": "Trace 录制跳过 CCallState 与 lua_State 栈搬运，把标量参数直装 ABI 寄存器并下沉临时 CData",
+  "badge": "JIT 内联",
+  "width": 1160,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "rec", "label": "crec_call", "role": "lj_crecord.c", "tone": "blue", "icon": "bolt"},
+    {"id": "opt", "label": "FOLD & SINK", "role": "opt_fold / sink", "tone": "teal", "icon": "server"},
+    {"id": "asm", "label": "asm_callx", "role": "x86 / arm64", "tone": "green", "icon": "crown"},
+    {"id": "cpu", "label": "原生 C 函数", "role": "零封箱执行", "tone": "purple", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "rec", "t": 1.6, "kind": "dot", "label": "查 miscmap 黑名单", "tone": "amber"},
+    {"node": "opt", "t": 4.7, "kind": "dot", "label": "IR_CNEWI 标记下沉", "tone": "teal"},
+    {"node": "asm", "t": 7.6, "kind": "dot", "label": "jmprel_ok ±2 GiB", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "rec", "to": "opt", "t1": 2.0, "t2": 3.0, "label": "FLOAD KGC CDATA_PTR", "mono": true, "tone": "blue"},
+    {"from": "rec", "to": "opt", "t1": 3.2, "t2": 4.2, "label": "IR_CARG 链 + IR_CALLXS", "mono": true, "tone": "blue"},
+    {"from": "opt", "to": "asm", "t1": 5.2, "t2": 6.4, "label": "函数地址折成立即数", "tone": "teal"},
+    {"from": "asm", "to": "cpu", "t1": 7.9, "t2": 8.9, "label": "call rel32 / bl (无 CCallState)", "mono": true, "tone": "green"},
+    {"from": "cpu", "to": "asm", "t1": 9.1, "t2": 9.8, "label": "rax/xmm0 直进后续 IR", "tone": "purple"}
+  ],
+  "callouts": [
+    {"node": "opt", "t": 6.2, "text": "注意副作用：IR_CALLXS 在 lj_opt_mem.c 充当 XLOAD/XSTORE 别名屏障，且会标活传入指针指向的对象。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：LuaJIT 2.1 src/lj_crecord.c:1266-1335、src/lj_asm_x86.h:737-786 与 src/lj_opt_mem.c:865"
+}

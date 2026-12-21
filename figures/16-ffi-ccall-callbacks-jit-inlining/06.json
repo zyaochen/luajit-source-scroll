@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "FFI热路径决策：哪些C调用能进JIT、哪些必回退",
+  "subtitle": "lj_crecord.c 对参数/返回类型、参数个数、符号缓存与回调黑名单设置四道硬门禁",
+  "badge": "JIT 边界",
+  "width": 1180,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "被调 C 函数是否会反向回调 Lua 或已在黑名单？"},
+    {"id": "o_cb", "kind": "recommend", "label": "回退解释器（对包裹函数调一次 jit.off(fn)）", "detail": "不可录进 Trace；优先改为 Pull 迭代器彻底消除 C Callback", "tone": "red"},
+    {"id": "q2", "kind": "question", "label": "是否存在按值结构体/复数/向量参数或返回值，或参数 > 32？"},
+    {"id": "o_nyi", "kind": "recommend", "label": "触发 LJ_TRERR_NYICALL 退回 lj_ccall_func", "detail": "改写薄 C 包装函数为指针出参（out-param）即可解锁 IR_CALLXS", "tone": "amber"},
+    {"id": "q3", "kind": "question", "label": "是否含写 errno（ffi.errno(val)）或可变参？"},
+    {"id": "o_var", "kind": "recommend", "label": "变参标量可进 JIT（SysV 补 mov al, nfpr），但写 errno 必 NYI", "detail": "读 ffi.errno() 走 IRCALL_lj_vm_errno 可录制；须紧贴 C 调用后立刻读取", "tone": "teal"},
+    {"id": "o_jit", "kind": "recommend", "label": "全速 IR_CALLXS + Allocation Sinking（桥接约 4 ns）", "detail": "标量/指针/枚举 + 缓存符号：单条 call rel32 或 bl，返回值零封箱", "tone": "green"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：热路径内用 ffi.errno(0) 清零或按值传 struct", "detail": "ffi.errno(0) 直接抛 LJ_TRERR_NYICALL，打断整段外层请求 Trace", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_cb", "label": "是", "tone": "red"},
+    {"from": "q1", "to": "q2", "label": "否", "tone": "blue"},
+    {"from": "q2", "to": "o_nyi", "label": "是", "tone": "amber"},
+    {"from": "q2", "to": "q3", "label": "否", "tone": "blue"},
+    {"from": "q3", "to": "o_var", "label": "有变参/读 errno", "tone": "teal"},
+    {"from": "q3", "to": "o_jit", "label": "纯固定标量/指针", "tone": "green"},
+    {"from": "o_var", "to": "warn", "label": "踩坑警示", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT 2.1 src/lj_crecord.c:1157-1335、1688-1694 与 src/lj_asm_x86.h:597-609"
+}

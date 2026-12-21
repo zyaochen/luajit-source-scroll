@@ -1,0 +1,36 @@
+{
+  "type": "state_machine",
+  "title": "lj_cparse以声明栈与快照回滚守护类型表原子性",
+  "subtitle": "单趟递归下降经 lj_vm_cpcall 保护，任意语法或溢出错误触发 LJ_CTYPE_RESTORE 整体回退",
+  "badge": "解析状态机",
+  "width": 1240,
+  "row_height": 125,
+  "states": [
+    {"id": "save", "label": "LJ_CTYPE_SAVE", "sub": "保存 top 与 hash[128]", "row": 0, "col": 0, "tone": "slate", "icon": "clock"},
+    {"id": "lex", "label": "词法扫描 cp_next_", "sub": "识别关键字/$/#pragma", "row": 0, "col": 1, "tone": "blue"},
+    {"id": "spec", "label": "cp_decl_spec", "sub": "解析基型/struct/enum", "row": 0, "col": 2, "tone": "blue"},
+    {"id": "decl", "label": "cp_declarator", "sub": "CPDecl.stack[100]", "row": 1, "col": 2, "tone": "teal", "icon": "bolt"},
+    {"id": "layout", "label": "cp_struct_layout", "sub": "对齐/pack/位域收缩", "row": 1, "col": 1, "tone": "teal"},
+    {"id": "intern", "label": "cp_decl_intern", "sub": "驻留或新建 CType", "row": 1, "col": 0, "tone": "green", "icon": "crown"},
+    {"id": "rollback", "label": "LJ_CTYPE_RESTORE", "sub": "恢复 top 与 hash 锚点", "row": 2, "col": 1, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "save", "to": "lex", "label": "lj_vm_cpcall", "tone": "blue"},
+    {"from": "lex", "to": "spec", "label": "声明首词", "tone": "blue"},
+    {"from": "spec", "to": "decl", "label": "递归 depth<=20", "tone": "teal"},
+    {"from": "decl", "to": "layout", "label": "struct/union 体", "tone": "teal"},
+    {"from": "layout", "to": "intern", "label": "写回 size/align", "tone": "green"},
+    {"from": "decl", "to": "intern", "label": "标量/指针/函数", "tone": "green"},
+    {"from": "intern", "to": "lex", "label": "MULTI 下一条", "tone": "slate", "dashed": true},
+    {"from": "spec", "to": "rollback", "label": "语法错/重定义", "tone": "red", "dashed": true},
+    {"from": "layout", "to": "rollback", "label": "INVSIZE/越界", "tone": "red", "dashed": true},
+    {"from": "intern", "to": "rollback", "label": "CTID_MAX 溢出", "tone": "red", "dashed": true}
+  ],
+  "guards_title": "解析器硬边界与原子性不变量（lj_cparse.h / lj_cparse.c）",
+  "guards": [
+    "声明栈上限 CPARSE_MAX_DECLSTACK=100、递归深度 CPARSE_MAX_DECLDEPTH=20、pack 栈 CPARSE_MAX_PACKSTACK=7",
+    "遇到 #ifdef / #define / #include 直接抛出 LJ_ERR_XSYMBOL，仅接受 #line、#<数字> 与 #pragma pack",
+    "异常回滚仅恢复 cts->top 与 hash[128]；已成功完成的声明会永久留存在全局 CTState 中且不可卸载"
+  ],
+  "note": "来源：LuaJIT/src/lj_cparse.h:15-59 与 lj_cparse.c:1812-1932。"
+}

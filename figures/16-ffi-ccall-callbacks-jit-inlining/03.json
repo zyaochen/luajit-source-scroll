@@ -1,0 +1,60 @@
+{
+  "type": "log_tape",
+  "title": "CCallState内存剖面：三平台ABI寄存与栈槽",
+  "subtitle": "lj_ccall_func 在 C 栈上开辟 CCallState 打包参数，再交由汇编蹦床 lj_vm_ffi_call 批量装载硬件寄存器",
+  "badge": "内存剖面",
+  "width": 1160,
+  "panels": [
+    {
+      "label": "(a) System V AMD64（448 B，16 B 对齐，每次调用 memset 176 B）与 Windows x64（368 B，含 32 B shadow）",
+      "replicas": [
+        {
+          "label": "SysV x64",
+          "role": "448 B",
+          "icon": "server",
+          "tone": "blue",
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "hdr 16B", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "fpr[8] 128B", "state": "committed"},
+            {"idx": 3, "term": 144, "cmd": "gpr[6] 48B", "state": "committed"},
+            {"idx": 4, "term": 192, "cmd": "stack[31] 248B", "state": "uncommitted"},
+            {"idx": 5, "term": 440, "cmd": "pad 8B", "state": "empty"}
+          ]
+        },
+        {
+          "label": "Win x64",
+          "role": "368 B",
+          "icon": "server",
+          "tone": "amber",
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "hdr 16B", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "fpr[4] 64B", "state": "committed"},
+            {"idx": 3, "term": 80, "cmd": "gpr[4] 32B", "state": "committed"},
+            {"idx": 4, "term": 112, "cmd": "stack[31] 248B", "state": "uncommitted"},
+            {"idx": 5, "term": 360, "cmd": "pad 8B", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "SysV x64 6 GPR(rdi..r9)+8 XMM 独立分配；Win x64 4 位置槽(rcx/rdx/r8/r9 与 xmm0..3)互斥，spadj 起步含 32 B shadow space"
+    },
+    {
+      "label": "(b) ARM64 AAPCS64（400 B，8 B 对齐，x8 专传大结构体返回地址 retp，memset 128 B）",
+      "replicas": [
+        {
+          "label": "ARM64",
+          "role": "400 B",
+          "icon": "bolt",
+          "tone": "green",
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "hdr+retp 24B", "state": "committed"},
+            {"idx": 2, "term": 24, "cmd": "fpr[8] 64B", "state": "committed"},
+            {"idx": 3, "term": 88, "cmd": "gpr[8] 64B", "state": "committed"},
+            {"idx": 4, "term": 152, "cmd": "stack[31] 248B", "state": "uncommitted"}
+          ]
+        }
+      ],
+      "callout": "三平台统一固定 CCALL_NUM_STACK=31（248 B）；溢出即报 NYI: cannot call this C function (yet)（term 列为字节偏移）"
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 src/lj_ccall.h:16-189、src/lj_ccall.c:989-1180 与 calc/16.py"
+}

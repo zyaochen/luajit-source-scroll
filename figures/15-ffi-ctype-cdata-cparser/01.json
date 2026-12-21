@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "FFI类型系统四阶演进：从C栈封箱到JIT单指令直访",
+  "subtitle": "LuaJIT FFI 用内置 C 声明解析器、扁平类型表与原生载荷布局彻底绕开传统 Lua/C API 虚拟栈",
+  "badge": "演进主线",
+  "cols": 4,
+  "width": 1280,
+  "steps": [
+    {
+      "era": "第 1 阶 · 传统 Lua C API",
+      "title": "虚拟栈封箱与全量 NYI",
+      "problem": "C 模块须经 lua_push*/lua_to* 封箱传参，Trace 遇 C 函数直接中止",
+      "breakthrough": "以 userdata + metatable 提供统一安全封装，跨语言边界清晰",
+      "new_pain": "每条记录独立 GC 对象，热循环无法内联且跨栈拷贝开销高昂",
+      "tone": "slate"
+    },
+    {
+      "era": "第 2 阶 · CType 扁平表",
+      "title": "16位 ID 与 128 槽哈希",
+      "problem": "外部 clang/libffi 依赖重，树形 AST 指针图缓存局部性差",
+      "breakthrough": "lj_cparse 手写声明解析，CTState->tab 扁平数组与 32 位 info 编码",
+      "new_pain": "无预处理器且 cdef 全局只增不减，上限 CTID_MAX=65536 永不回收",
+      "tone": "amber"
+    },
+    {
+      "era": "第 3 阶 · CData 原生载荷",
+      "title": "16B 头紧贴 C 内存布局",
+      "problem": "百万条结构化记录用 Lua 表存占 167.85 MiB，GC 扫描停顿显著",
+      "breakthrough": "GCcdata 16 B 头直连原生载荷，GCcdataVar 前置 8 B 支撑 VLA 与高对齐",
+      "new_pain": "解释器读写仍需走 cdata_index/cconv，且 int64_t 运算每次分配 24 B",
+      "tone": "blue"
+    },
+    {
+      "era": "第 4 阶 · JIT 编译直访",
+      "title": "XLOAD/XSTORE 与 CNEWI 下沉",
+      "problem": "动态字段查表与 64 位整数临时装箱拖垮高频协议解码热循环",
+      "breakthrough": "特化 CTypeID 与编译期偏移，asm_fusexref 融为单条 mov，CNEWI 沉入寄存器",
+      "new_pain": "非下沉逃逸或错误 pack/位域声明会在原生内存上直接越界读穿",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "模块级 cdef + ffi.typeof 缓存（生产基线）",
+      "detail": "启动期单次解析声明并缓存构造器，热循环只跑 IR_XLOAD/IR_XSTORE 与 RID_SINK",
+      "tone": "teal"
+    },
+    {
+      "title": "动态拼接 cdef / 裸函数 typedef（高危反模式）",
+      "detail": "每请求写入匿名结构体或 CT_FUNC 耗尽 65,536 槽，数秒内触发 table overflow",
+      "tone": "red"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "源码锚点",
+      "text": "LuaJIT v2.1 b82d612fe6 lj_ctype/lj_cparse/lj_cdata/lj_crecord；数据见 calc/15.py。",
+      "tone": "amber"
+    }
+  ],
+  "note": "依据 LuaJIT/src/{lj_ctype,lj_cparse,lj_cdata,lj_crecord}.c 与 calc/15.py 实算绘制。"
+}

@@ -1,0 +1,78 @@
+{
+  "type": "log_tape",
+  "title": "CType扁平数组与32位info字段实现紧凑无指针编码",
+  "subtitle": "GC64 下每条 CType 仅占 24 B（非 GC64 为 16 B），以 16 位索引 sib/next 替代 64 位指针链",
+  "badge": "结构剖面",
+  "width": 1220,
+  "panels": [
+    {
+      "label": "(a) struct CType 内存布局（GC64=24 B，非 GC64=16 B；term 为字节数）",
+      "replicas": [
+        {
+          "label": "GC64",
+          "role": "24 B/项",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": 4, "cmd": "info (CTInfo)", "state": "committed"},
+            {"idx": 2, "term": 4, "cmd": "size (CTSize)", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "sib (ID1)", "state": "committed"},
+            {"idx": 4, "term": 2, "cmd": "next (ID1)", "state": "committed"},
+            {"idx": 5, "term": 4, "cmd": "pad (对齐)", "state": "ghost"},
+            {"idx": 6, "term": 8, "cmd": "name (GCRef)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "!GC64",
+          "role": "16 B/项",
+          "icon": "server",
+          "tone": "slate",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": 4, "cmd": "info (CTInfo)", "state": "committed"},
+            {"idx": 2, "term": 4, "cmd": "size (CTSize)", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "sib (ID1)", "state": "committed"},
+            {"idx": 4, "term": 2, "cmd": "next (ID1)", "state": "committed"},
+            {"idx": 5, "term": 4, "cmd": "name (32b)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "全表 65,536 槽封顶 1.50 MiB（GC64）或 1.00 MiB（非 GC64），线性遍历极度缓存友好"
+    },
+    {
+      "label": "(b) 32 位 CTInfo 常规型 vs BITFIELD 型位段划分（term 为位宽 bits）",
+      "replicas": [
+        {
+          "label": "常规 CTInfo",
+          "role": "32 bits",
+          "icon": "bolt",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 4, "cmd": "bits 31..28 type", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "bits 27..20 flags", "state": "committed"},
+            {"idx": 3, "term": 4, "cmd": "bits 19..16 align", "state": "committed"},
+            {"idx": 4, "term": 16, "cmd": "bits 15..0 cid", "state": "committed"}
+          ]
+        },
+        {
+          "label": "BITFIELD",
+          "role": "上限 32 bit",
+          "icon": "crown",
+          "tone": "amber",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": 4, "cmd": "type=10 (BF)", "state": "committed"},
+            {"idx": 2, "term": 5, "cmd": "B . c v U", "state": "committed"},
+            {"idx": 3, "term": 7, "cmd": "csz (容器B)", "state": "conflict"},
+            {"idx": 4, "term": 8, "cmd": "bsz (位宽)", "state": "committed"},
+            {"idx": 5, "term": 8, "cmd": "pos (位偏移)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "cid 仅 16 位硬锁 CTID_MAX=65536；BITFIELD 借低 23 位存 csz/bsz/pos，且 CTBSZ_MAX=32"
+    }
+  ],
+  "note": "来源：LuaJIT/src/lj_ctype.h:41-149 与 calc/15.py（CT_NUM..CT_KW 共 14 种类型）。"
+}

@@ -1,0 +1,75 @@
+{
+  "type": "log_tape",
+  "title": "GCcdata定长16字节与GCcdataVar前置头双轨对齐",
+  "subtitle": "对齐 <=8 B 的定长对象直用 16 B GCcdata；VLA 或 >8 B 高对齐对象借 marked|=0x80 启用 8 B 前置头",
+  "badge": "内存剖面",
+  "width": 1280,
+  "panels": [
+    {
+      "label": "(a) 定长标量/结构体 GCcdata（align <= CT_MEMALIGN=3，即 <=8 B；term 为字节数）",
+      "replicas": [
+        {
+          "label": "GC64 int64",
+          "role": "共 24 B",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "nextgc (GCRef)", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "marked", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "gct=~CDATA", "state": "committed"},
+            {"idx": 4, "term": 2, "cmd": "ctypeid (16b)", "state": "committed"},
+            {"idx": 5, "term": 4, "cmd": "pad", "state": "ghost"},
+            {"idx": 6, "term": 8, "cmd": "payload (8B)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "!GC64 32B",
+          "role": "8B头+32B",
+          "icon": "server",
+          "tone": "slate",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 4, "cmd": "nextgc (32b)", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "marked+gct", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "ctypeid (16b)", "state": "committed"},
+            {"idx": 4, "term": 32, "cmd": "struct 载荷", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "cdataptr(cd) = (void*)(cd+1) 零偏移直指原生 C 载荷；释放时直接按 ctype->size 归还，无需存 len"
+    },
+    {
+      "label": "(b) 变长 VLA 与 32 B 高对齐 GCcdataVar（lj_cdata_newv，marked |= 0x80；GC64）",
+      "replicas": [
+        {
+          "label": "VLA 64 B",
+          "role": "extra 24 B",
+          "icon": "bolt",
+          "tone": "teal",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "Var头(l=64,e=24)", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "GCcdata(0x80)", "state": "committed"},
+            {"idx": 3, "term": 64, "cmd": "uint8_t[64]载荷", "state": "committed"}
+          ]
+        },
+        {
+          "label": "align(32)",
+          "role": "extra 48 B",
+          "icon": "crown",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 24, "cmd": "对齐垫片(<=24B)", "state": "conflict"},
+            {"idx": 2, "term": 8, "cmd": "GCcdataVar(e=48)", "state": "committed"},
+            {"idx": 3, "term": 16, "cmd": "GCcdata(16B)", "state": "committed"},
+            {"idx": 4, "term": 32, "cmd": "32B对齐载荷", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "释放时凭 cdataisv(cd) 经 cd-offset 找回原始分配指针 memcdatav(cd)，并以 len+extra 精准归还"
+    }
+  ],
+  "note": "来源：LuaJIT/src/lj_obj.h:348-365、src/lj_cdata.c:29-85 与 calc/15.py。"
+}

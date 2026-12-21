@@ -1,0 +1,60 @@
+{
+  "type": "log_tape",
+  "title": "回调蹦床页：x64分组896槽与ARM64直跳2044槽",
+  "subtitle": "lj_ccallback.c 一次性 mmap 静态可执行页并切为 R-X，槽位耗尽永不扩容直接抛 too many callbacks",
+  "badge": "静态页表",
+  "width": 1180,
+  "panels": [
+    {
+      "label": "(a) x86-64 GC64 单页 4,096 B：8 B 头存入口 + 28 组 × 145 B（每组 32 槽×4 B + 17 B 组尾）= 896 槽；开 CET 减半至 448 槽",
+      "replicas": [
+        {
+          "label": "x64 GC64",
+          "role": "896 槽",
+          "icon": "server",
+          "tone": "blue",
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "target 8B", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "slot 0..30 (4B)", "state": "committed"},
+            {"idx": 3, "term": 132, "cmd": "slot31+grp 19B", "state": "committed"},
+            {"idx": 4, "term": 153, "cmd": "group 1..27", "state": "uncommitted"},
+            {"idx": 5, "term": 4068, "cmd": "spare 28B", "state": "empty"}
+          ]
+        },
+        {
+          "label": "x64+CET",
+          "role": "448 槽",
+          "icon": "crash",
+          "tone": "red",
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "target 8B", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "ENDBR+slot(8B)", "state": "conflict"},
+            {"idx": 3, "term": 132, "cmd": "slot15+grp 19B", "state": "conflict"},
+            {"idx": 4, "term": 153, "cmd": "group 1..27", "state": "uncommitted"},
+            {"idx": 5, "term": 4068, "cmd": "spare 28B", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "x64 巧借 2 字节 jmp short 压缩槽位：前 31 槽跳到组尾共享 mov rbp, &g 与 jmp [rip-ofs]；CET 加 4 B ENDBR64 使组容量 32->16"
+    },
+    {
+      "label": "(b) ARM64 单页 16,384 B：32 B 公共头（ldr target/g + br）+ 2,044 槽×8 B（movz w9,#slot + b head），BTI 12 B/槽降为 1,362 槽",
+      "replicas": [
+        {
+          "label": "ARM64",
+          "role": "2,044 槽",
+          "icon": "bolt",
+          "tone": "green",
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "head+ptr 32B", "state": "committed"},
+            {"idx": 2, "term": 32, "cmd": "slot 0 (8B)", "state": "committed"},
+            {"idx": 3, "term": 40, "cmd": "slot 1 (8B)", "state": "committed"},
+            {"idx": 4, "term": 48, "cmd": "slot 2..2043", "state": "uncommitted"}
+          ]
+        }
+      ],
+      "callout": "仅增 LJ_NUM_CBPAGE 需重编二进制；slot 与函数保存在 cts->cb.cbid 与 cts->miscmap，GC 绝不自动回收，必须显式 cb:free()"
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 src/lj_ccallback.c:26-211、src/lj_def.h:74、src/lj_arch.h:304 与 calc/16.py"
+}

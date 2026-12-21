@@ -1,0 +1,38 @@
+{
+  "type": "quorum_ring",
+  "title": "CTState以128槽哈希锚点串联类型表与元表映射",
+  "subtitle": "匿名类型按 (info,size) 驻留去重，具名声明按 GCstr* 指针哈希并调用 fixstring 永久钉住",
+  "badge": "索引拓扑",
+  "mode": "gossip",
+  "width": 1220,
+  "body_height": 470,
+  "nodes": [
+    {"id": "cts", "label": "CTState (464 B)", "tag": "OpenResty 512 B", "x": 0.16, "y": 0.25, "tone": "blue", "icon": "crown"},
+    {"id": "hash", "label": "hash[128]", "tag": "256 B 16位锚点", "x": 0.48, "y": 0.16, "tone": "teal", "icon": "bolt"},
+    {"id": "tab", "label": "CType *tab", "tag": "128->65536 翻倍", "x": 0.48, "y": 0.56, "tone": "blue", "icon": "server"},
+    {"id": "str", "label": "GCstr 固定串", "tag": "fixstring 永不回收", "x": 0.84, "y": 0.20, "tone": "amber"},
+    {"id": "misc", "label": "miscmap GCtab", "tag": "-CTypeID -> mt", "x": 0.16, "y": 0.78, "tone": "purple"},
+    {"id": "fin", "label": "GCROOT_FFI_FIN", "tag": "__mode='k' 弱键表", "x": 0.84, "y": 0.78, "tone": "green"}
+  ],
+  "edges": [
+    {"from": "cts", "to": "hash", "label": "内置 128 槽", "tone": "teal"},
+    {"from": "cts", "to": "tab", "label": "top / sizetab", "tone": "blue"},
+    {"from": "hash", "to": "tab", "label": "next 链式寻址", "tone": "blue"},
+    {"from": "tab", "to": "str", "label": "name (GCRef)", "tone": "amber"},
+    {"from": "cts", "to": "misc", "label": "metatype/cb", "tone": "purple"},
+    {"from": "tab", "to": "fin", "label": "ffi.gc / __gc", "tone": "green", "dashed": true}
+  ],
+  "side_notes": [
+    {
+      "title": "扩容悬垂风险",
+      "text": "lj_mem_growvec 搬移 tab[] 时原有 CType* 立即失效，只应暂存 CTypeID；调试宏 LUAJIT_CTYPE_CHECK_ANCHOR 强制每次扩容清零旧表。",
+      "tone": "red"
+    },
+    {
+      "title": "哈希链负载",
+      "text": "128 槽固定不扩容：4,096 项均链长 32，打满 65,536 项达 512，动态 cdef 解析耗时线性恶化。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：LuaJIT/src/lj_ctype.h:151-183、lj_ctype.c:150-253 与 commit cc96ab9d51。"
+}

@@ -1,0 +1,49 @@
+{
+  "type": "matrix_diff",
+  "title": "三套跨语言方案对比：消除泄漏并省55.7%热路径CPU",
+  "subtitle": "16 Worker / 160,000 req/s 网关示意算例（每请求 30 次热 C 调用 + 12 项规则匹配，1% 请求泄漏回调）",
+  "badge": "算例对比",
+  "width": 1180,
+  "name_col_width": 200,
+  "name_col_title": "演进方案",
+  "columns": ["单请求耗时 / CPU", "16 Worker 核数", "回调槽位风险", "JIT 覆盖与工程代价"],
+  "rows": [
+    {
+      "name": "方案 A（现状）",
+      "subtitle": "Lua/C API + 匿名 Push 回调",
+      "badge": "8.96 s 崩溃",
+      "tone": "red",
+      "cells": [
+        "52.69 us / 单核 52.69%",
+        "8.43 核（基线）",
+        "100 槽/s 泄漏：x64 8.96 s、CET 4.48 s 耗尽",
+        "全路径 NYI 退回解释器，且存在 bad callback 隐患"
+      ]
+    },
+    {
+      "name": "方案 B（止血）",
+      "subtitle": "FFI + 复用回调 + jit.off(fn)",
+      "badge": "省 49.6% CPU",
+      "tone": "amber",
+      "cells": [
+        "26.58 us / 单核 26.58%",
+        "4.25 核（省 4.18 核）",
+        "模块级固定 1 槽，0 泄漏、0 bad callback",
+        "30 次热 C 调用进 IR_CALLXS，仅匹配 wrapper 留解释器"
+      ]
+    },
+    {
+      "name": "方案 C（彻底）",
+      "subtitle": "FFI + Pull 迭代器零回调",
+      "badge": "省 55.7% CPU",
+      "tone": "green",
+      "cells": [
+        "23.33 us / 单核 23.33%",
+        "3.73 核（省 4.70 核）",
+        "0 槽（根本不触发 callback_mcode_new 映射）",
+        "全链路 JIT + Sinking 零堆分配，需补薄 C Pull 接口"
+      ]
+    }
+  ],
+  "note": "来源：calc/16.py 示意算例（10,000 req/s/worker，解析式桥接开销模型）"
+}

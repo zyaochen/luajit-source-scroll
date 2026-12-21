@@ -1,0 +1,54 @@
+{
+  "type": "evolution_chain",
+  "title": "跨语言演进：从C API封箱到JIT直呼与回调红线",
+  "subtitle": "消除栈搬运后，C 调用缩为单条机器指令，但反向 C Callback 仍是静态有限资源的硬边界",
+  "badge": "演进链",
+  "width": 1160,
+  "cols": 3,
+  "steps": [
+    {
+      "era": "第 1 代",
+      "title": "Lua/C API 虚拟栈",
+      "problem": "lua_CFunction 对 Trace JIT 全量 NYI，且每参必经 TValue 虚拟栈检查与推栈",
+      "breakthrough": "二进制 ABI 与脚本版本解耦，错误可经 lua_error 展开",
+      "new_pain": "10 ns C 函数叠加约 95 ns 桥接税，打断热循环录制",
+      "tone": "slate"
+    },
+    {
+      "era": "第 2 代",
+      "title": "FFI 解释器 ABI 打包器",
+      "problem": "不写胶水 C 代码直接调共享库符号并按平台 ABI 排布寄存与栈槽",
+      "breakthrough": "lj_ccall.c + lj_vm_ffi_call 统一封装 SysV/Win/AAPCS64 调用约定",
+      "new_pain": "每调仍需 memset 96-176 B CCallState，单次桥接约 68 ns",
+      "tone": "amber"
+    },
+    {
+      "era": "第 3 代",
+      "title": "FFI JIT 内联 IR_CALLXS",
+      "problem": "热循环高频 C 调用不能容忍每趟 CCallState 打包与 CData 堆封箱",
+      "breakthrough": "lj_crecord.c 折叠地址并直发 call rel32/bl，配合 Sinking 零封箱",
+      "new_pain": "桥接压至约 4 ns，但仅限标量/指针与 <=32 参；大结构体与变参有边界",
+      "tone": "blue"
+    }
+  ],
+  "branches": [
+    {
+      "title": "正向热路径：Pull 迭代 + IR_CALLXS",
+      "detail": "由 Lua 驱动循环调原生 C 符号，全程留在 Trace 内零堆分配（如 lua-resty-core）",
+      "tone": "green"
+    },
+    {
+      "title": "反向红线：C Callback 蹦床页",
+      "detail": "单页仅 896 槽（x64 GC64）/ 448 槽（CET），不可被 JIT 录制且漏释即 too many callbacks",
+      "tone": "red"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "架构底线",
+      "text": "跨语言边界在正向是零成本指令，在反向是静态页表资源；能用 Pull 迭代就绝不把 Push 回调放进请求热路径。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) lj_ccall.c / lj_crecord.c / lj_ccallback.c 与 calc/16.py"
+}

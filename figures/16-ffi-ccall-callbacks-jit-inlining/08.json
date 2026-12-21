@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "C回调重入状态机：逃逸黑名单触发jit_base崩溃",
+  "subtitle": "自动黑名单只记录在解释器里实际触发过回调的 C 函数；偶发回调的 C 函数一旦进 Trace 即成定时炸弹",
+  "badge": "崩溃状态机",
+  "width": 1160,
+  "row_height": 175,
+  "states": [
+    {"id": "init", "label": "解释器调用 C 函数", "sub": "lj_ccall_func 置 cb.slot=~0u", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "black", "label": "安全黑名单态", "sub": "写入 miscmap，后续报 BLACKL", "row": 0, "col": 1, "tone": "green", "icon": "crown"},
+    {"id": "jit", "label": "误录进 JIT Trace", "sub": "发射 IR_CALLXS，运行期 jit_base!=0", "row": 1, "col": 0, "tone": "amber", "icon": "bolt"},
+    {"id": "panic", "label": "不可恢复 VM PANIC", "sub": "bad callback + exit(EXIT_FAILURE)", "row": 1, "col": 1, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "init", "to": "black", "label": "触发回调 -> cb.slot=0", "tone": "green", "curve": -22},
+    {"from": "init", "to": "jit", "label": "前 56 次未回调（如 0 hunk）", "tone": "amber", "curve": 24},
+    {"from": "jit", "to": "panic", "label": "某次真触发回调且 jit_base!=0", "tone": "red", "curve": -22},
+    {"from": "black", "to": "init", "label": "持续走解释器永不崩溃", "tone": "teal", "style": "dashed", "curve": -55}
+  ],
+  "guards_title": "C Callback 三条生存护栏（lj_ccallback.c:720-764 / LuaJIT#699）",
+  "guards": [
+    "对任何可能触发回调的 C 调用外层 Lua 函数一次性执行 jit.off(wrapper)，绝不靠自动黑名单碰运气",
+    "回调入口设 L->cframe 无 CFRAME_RESUME 位：禁止在 C 回调内部 coroutine.yield 或调用 Cosocket I/O",
+    "长命回调在模块级创建并复用（或 cb:set 切换逻辑），临时回调须配 pcall/xpcall 保护确保必调 cb:free()"
+  ],
+  "note": "来源：LuaJIT 2.1 src/lj_ccall.c:1240-1246、src/lj_ccallback.c:720-764、neovim#14487 与 LuaJIT#699"
+}

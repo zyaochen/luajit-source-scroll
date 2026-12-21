@@ -1,0 +1,62 @@
+{
+  "type": "matrix_diff",
+  "title": "三起公开事故暴露类型表枯竭与对齐位域布局暗礁",
+  "subtitle": "跨 C/Lua 边界的三类经典故障：CTypeID 只增不减泄漏、解析器对齐栈越界与紧凑位域容器错配",
+  "badge": "事故复盘",
+  "width": 1240,
+  "name_col_title": "事故 / 场景",
+  "name_col_width": 205,
+  "columns": ["触发条件", "源码根因", "实测影响", "修复与防线"],
+  "col_weights": [1.1, 1.3, 1.0, 1.2],
+  "rows": [
+    {
+      "name": "OpenResty / Kong 生态",
+      "subtitle": "LuaJIT#676 (2021)",
+      "badge": "公开事故",
+      "tone": "red",
+      "cells": [
+        "typedef void (cb)() 反复 ffi.cast('cb*', fn)",
+        "cp_decl_intern 对 CT_FUNC 永不驻留，每次漏 CT_FUNC+CT_PTR 2 槽",
+        "第 32,539 次抛出 table overflow（撞 65,536 上限）",
+        "改用函数指针 typedef void (*cb)() 并用 ffi.typeof 缓存"
+      ]
+    },
+    {
+      "name": "Tarantool / LuaJIT",
+      "subtitle": "tarantool#9339 / #1114 (2023)",
+      "badge": "公开事故",
+      "tone": "amber",
+      "cells": [
+        "连续 7 次 #pragma pack(push, ...) 后 pop",
+        "cp_pragma 错检 curpack<7 后写 packstack[7] 覆写相邻 curpack",
+        "16 B struct test 静默缩为 9 B，跨 C 边界 ABI 错位",
+        "commit 433d7e8d8d 改为 <6 并抛 XLEVELS；启动断言 sizeof"
+      ]
+    },
+    {
+      "name": "LuaJIT 2.1",
+      "subtitle": "LuaJIT#1451 (2026)",
+      "badge": "公开事故",
+      "tone": "red",
+      "cells": [
+        "#pragma pack(push, 2) + int a:1 紧凑位域读取",
+        "struct 占 6 B（总 22 B），位域仍记 32 位容器致读 uint32_t",
+        "在偏移 4 读 4 B 越界 2 B，触发 ASAN heap-buffer-overflow",
+        "commit e4c7d8b380 将 csz 收缩至 amask+1=16 位（2 B）"
+      ]
+    },
+    {
+      "name": "协议网关热路径（示意）",
+      "subtitle": "动态 cdef + 未下沉 int64",
+      "badge": "示意算例",
+      "tone": "slate",
+      "cells": [
+        "5,000 req/s 动态拼匿名 cdef + 1M pkt/s 解释器 uint64_t 运算",
+        "每次请求漏 4 CType；非下沉 uint64_t 每运算配 32 B chunk",
+        "3.25 s 打爆 65,000 槽；热路径产出 91.55 MiB/s GC 抖动",
+        "移出 cdef 至 init 期；确保循环无 NYI 让 IR_CNEWI 标记 RID_SINK"
+      ]
+    }
+  ],
+  "note": "依据 LuaJIT#676、#1114（tarantool#9339）、#1451（e4c7d8b380）与 calc/15.py 整理。"
+}
