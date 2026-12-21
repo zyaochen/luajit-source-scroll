@@ -1,0 +1,37 @@
+{
+  "type": "matrix_diff",
+  "title": "8节点网关治理对照：延迟降57.7%且连接降92.0%",
+  "subtitle": "示意算例（8 节点 x 16 Worker = 128 Worker，24,000 req/s，3 下游 + 异步审计）方案 A 与方案 B 量化对比",
+  "badge": "算例对照",
+  "width": 1200,
+  "name_col_width": 200,
+  "name_col_title": "治理方案",
+  "columns": ["3 下游等待耗时", "每上游集群连接上限", "单节点 TIME_WAIT 积压", "审计日志定时器压力"],
+  "rows": [
+    {
+      "name": "方案 A · 基线写法",
+      "subtitle": "串行 + 短连/粗放池 + 逐请求 timer",
+      "badge": "三处击穿",
+      "tone": "red",
+      "cells": [
+        "12 + 18 + 22 = 52 ms 串行叠加，单 Worker 挂起协程居高不下",
+        "粗设 pool_size=200 -> 128 x 200 = 25,600 连接/上游",
+        "无保活 9,000 新连/s -> 540,000 TIME_WAIT（19.1 倍于 28,232 端口）",
+        "log_by_lua 逐请求 timer.at(0)，抖动 1.37 s 满 256 运行 / 5.46 s 满 1,024 排队"
+      ]
+    },
+    {
+      "name": "方案 B · 治理方案",
+      "subtitle": "轻线程扇出 + Little 池化 + 批量冲刷",
+      "badge": "推荐落地",
+      "tone": "green",
+      "cells": [
+        "3 路 ngx.thread.spawn 并行取 max = 22 ms（延迟降 57.7%）",
+        "按 Little 定律设 pool_size=16, backlog=32 -> 2,048 连接/上游（降 92.0%）",
+        "99.5% 复用仅 45 新连/s -> 总 2,700（每上游 900，占临时端口 3.2%）",
+        "Worker 环缓 + 单 ngx.timer.every(0.2s) 批均值 37.5 条，频次降 37.5 倍"
+      ]
+    }
+  ],
+  "note": "来源：calc/18.py 第 4 节示意算例（所有指标为按机制构造的可复算数值）。"
+}

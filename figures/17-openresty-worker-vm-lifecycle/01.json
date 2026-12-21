@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "OpenResty单VM多协程演进：高并发与隔离取舍",
+  "subtitle": "从进程级隔离到单Worker内百字节协程，吞吐量级跃升的代价是共享VM状态边界",
+  "badge": "架构演进",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "第 1 代",
+      "title": "每请求独立进程或线程",
+      "problem": "原生脚本解释器缺乏非阻塞I/O调度，只能靠进程或OS线程隔离并发",
+      "breakthrough": "每个请求独享地址空间或2 MiB线程栈，请求间状态天然绝缘",
+      "new_pain": "10,000并发仅线程栈即占19.53 GiB，上下文切换击穿单机核数",
+      "tone": "slate"
+    },
+    {
+      "era": "第 2 代",
+      "title": "单Worker多VM或关闭缓存",
+      "problem": "想在Nginx事件循环内复用进程，又希望每次请求拿到干净Lua状态",
+      "breakthrough": "如lua_code_cache off每请求新建lua_State，天然隔离模块缓存",
+      "new_pain": "反复openlibs与重编译销毁全部JIT机器码，单核吞吐跌百倍",
+      "tone": "amber"
+    },
+    {
+      "era": "第 3 代",
+      "title": "单Worker单VM加协程池",
+      "problem": "高并发网关需要百万级RPS、极低内存占用与热代码JIT持续生效",
+      "breakthrough": "Master预热VM，Worker内每请求仅496 B协程，lua_resetthread缓存1,024个",
+      "new_pain": "共享_G、package.loaded与GC堆，首轮GC拆裂CoW，定时器共享配额",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "请求级隔离靠ngx.ctx与局部变量",
+      "detail": "通过r->pool清理钩子回收，注意ngx.exec与error_page内部重定向会清空r->ctx",
+      "tone": "blue"
+    },
+    {
+      "title": "跨Worker共享靠lua_shared_dict",
+      "detail": "共享内存区避开Lua GC标记写，配合worker内lrucache构造两级只读缓存",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "OpenResty用496 B协程换掉2 MiB OS线程（缩小4,096倍），换来的不是免费午餐，而是整个Worker共享同一个global_State。",
+      "tone": "amber"
+    }
+  ],
+  "note": "数据取自openresty/luajit2 v2.1-20261117 GC64与lua-nginx-module v0.10.31（calc/17.py验算）。"
+}

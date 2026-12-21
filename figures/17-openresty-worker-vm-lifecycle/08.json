@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "OpenResty状态作用域选型与跨请求污染防线",
+  "subtitle": "按共享范围与重定向穿越需求逐层分叉，切勿将请求态写入模块upvalue或_G",
+  "badge": "隔离决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "该数据是否仅属于单个请求生命周期？"},
+    {"id": "q2", "kind": "question", "label": "请求是否会经过ngx.exec或error_page内部重定向？"},
+    {"id": "o_ctx", "kind": "recommend", "label": "使用 ngx.ctx 或函数局部变量", "detail": "单请求隔离，随r->pool自动unref回收，resty.core下可JIT编译", "tone": "green"},
+    {"id": "o_var", "kind": "recommend", "label": "少量标量存ngx.var，复杂态配合ctxdump成对存取", "detail": "ngx.var跨内部重定向存活；ctxdump须配对stash与apply防注册表泄漏", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "跨请求数据是否需要跨Worker进程保持一致？"},
+    {"id": "o_lru", "kind": "recommend", "label": "Worker内使用 resty.lrucache（有界容量+TTL）", "detail": "零序列化与零锁开销，无GC页跨进程漂移，需设明确上限防OOM", "tone": "teal"},
+    {"id": "o_shm", "kind": "recommend", "label": "跨Worker使用 lua_shared_dict + mlcache两级缓存", "detail": "slab共享内存跨进程一致且免Lua GC扫描，热点再经L1 lrucache降锁争用", "tone": "purple"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：把请求态存入package.loaded模块表或_G", "detail": "_G写守卫仅拦新增键不拦覆写；并发协程yield交替即串单，且无上限增长永不回收", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "是（请求态）", "tone": "green"},
+    {"from": "q1", "to": "q3", "label": "否（跨请求）", "tone": "blue"},
+    {"from": "q2", "to": "o_ctx", "label": "无内部重定向", "tone": "green"},
+    {"from": "q2", "to": "o_var", "label": "有内部重定向", "tone": "blue"},
+    {"from": "q3", "to": "o_lru", "label": "否（仅单Worker）", "tone": "teal"},
+    {"from": "q3", "to": "o_shm", "label": "是（跨Worker）", "tone": "purple"},
+    {"from": "o_lru", "to": "warn", "label": "越界误用", "tone": "red"}
+  ],
+  "note": "源码依据：ngx_http_lua_util.c:882 全局写守卫、ngx_http_lua_ctx.c、ngx_http_lua_timer.c。"
+}

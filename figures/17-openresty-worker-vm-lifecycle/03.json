@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "GCHeader标记位就地翻转触发4KiB物理页写时复制",
+  "subtitle": "LuaJIT无独立标记位图，marked字节内嵌于每个GCobj头部；每4 KiB页约64个对象，任一对象变色即整页拆裂",
+  "badge": "内存页纸带",
+  "panels": [
+    {
+      "label": "(a) fork() 刚完成：Master 与各 Worker 虚拟页表指向同一组只读 4 KiB 物理页（20 MiB = 5,120 页）",
+      "replicas": [
+        {
+          "label": "Master 物理页",
+          "role": "Page #0..#5119 (RO)",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "obj0 marked=W0", "state": "committed"},
+            {"idx": 2, "term": 0, "cmd": "obj1 marked=W0", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "obj2 marked=W0", "state": "committed"},
+            {"idx": 4, "term": 0, "cmd": "obj63 marked=W0", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Worker 0 页表",
+          "role": "共享映射 CoW=ON",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "-> Master P#k", "state": "committed"},
+            {"idx": 2, "term": 0, "cmd": "-> Master P#k", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "-> Master P#k", "state": "committed"},
+            {"idx": 4, "term": 0, "cmd": "-> Master P#k", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "此时 16 个 Worker 共享同一份 20 MiB 物理页，RSS 合计仅约 20 MiB"
+    },
+    {
+      "label": "(b) Worker 首轮 GC 运行：white2gray / gray2black / flipwhite 就地改写 marked 字节，内核缺页复制 4 KiB",
+      "replicas": [
+        {
+          "label": "Worker 0 私有页",
+          "role": "Page Fault 复制 4 KiB",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "obj0 marked=BLK", "state": "conflict"},
+            {"idx": 2, "term": 1, "cmd": "obj1 marked=BLK", "state": "conflict"},
+            {"idx": 3, "term": 1, "cmd": "obj2 marked=W1", "state": "conflict"},
+            {"idx": 4, "term": 1, "cmd": "obj63 marked=W1", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "Worker 15 私有页",
+          "role": "各自持独立 4 KiB 副本",
+          "icon": "server",
+          "tone": "red",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "obj0 marked=BLK", "state": "conflict"},
+            {"idx": 2, "term": 1, "cmd": "obj1 marked=BLK", "state": "conflict"},
+            {"idx": 3, "term": 1, "cmd": "obj2 marked=W1", "state": "conflict"},
+            {"idx": 4, "term": 1, "cmd": "obj63 marked=W1", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "327,680 个预载对象分布于 5,120 页；全页变脏后 16 Worker 私有 RSS 膨胀 16 倍至 320 MiB"
+    }
+  ],
+  "note": "源码：lj_obj.h:63 GCHeader（nextgc 8 B + marked 1 B + gct 1 B），lj_gc.h:32 white2gray/gray2black/flipwhite。"
+}

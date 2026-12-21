@@ -1,0 +1,74 @@
+{
+  "type": "log_tape",
+  "title": "连接池单块布局：cache与free双链表及backlog队列",
+  "subtitle": "ngx_http_lua_socket_pool_t 一次 lua_newuserdata 连续分配头、键与 pool_size 个 216 B 槽位",
+  "badge": "内存布局",
+  "width": 1200,
+  "panels": [
+    {
+      "label": "(a) 单块 userdata 布局（key=10.0.0.12:6379 对齐 16 B；默认 pool_size=30 共 6,599 B，pool_size=100 共 21,719 B）",
+      "replicas": [
+        {
+          "label": "pool_t 头部",
+          "role": "96 B 有效字段",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "lua_vm / size", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "cache/wait_op", "state": "committed"},
+            {"idx": 3, "term": 48, "cmd": "connections", "state": "committed"},
+            {"idx": 4, "term": 56, "cmd": "cache/free/bl", "state": "committed"}
+          ]
+        },
+        {
+          "label": "key + item[]",
+          "role": "30 x 216 B",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 96, "cmd": "key(16 B 对齐)", "state": "committed"},
+            {"idx": 2, "term": 112, "cmd": "item[0] 216B", "state": "committed"},
+            {"idx": 3, "term": 328, "cmd": "item[1] 216B", "state": "committed"},
+            {"idx": 4, "term": 6383, "cmd": "item[29] 216B", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "setkeepalive 压栈头插 cache（LIFO 热连接优先），free 为空时淘汰 cache 队尾最老空闲连接；connections 归零触发 free_pool"
+    },
+    {
+      "label": "(b) backlog 排队机制演变：v0.10.31 单计数器抢占窗口 vs 2026 PR #2544 直接所有权移交",
+      "replicas": [
+        {
+          "label": "v0.10.31 旧设计",
+          "role": "PR #2542/#2544 前",
+          "icon": "bolt",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "setkeepalive入cache", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "post队头事件", "state": "conflict"},
+            {"idx": 3, "term": 3, "cmd": "新connect抢走空闲", "state": "conflict"},
+            {"idx": 4, "term": 4, "cmd": "唤醒者超限建连", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "b965a88 直交",
+          "role": "connections + waiting",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "op->item直绑连接", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "item->owner回指", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "新connect仅看cache", "state": "committed"},
+            {"idx": 4, "term": 4, "cmd": "release_slot统一归口", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "1 Worker 配 pool_size=100、backlog=500 在 550–2000 并发下旧版飙至 310–536 连接，直交改造后严守 100 上限"
+    }
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_socket_tcp.{h,c}、PR #2542/#2544 与 calc/18.py。"
+}

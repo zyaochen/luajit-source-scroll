@@ -1,0 +1,31 @@
+{
+  "type": "state_machine",
+  "title": "轻线程五态迁移：从挂起调度到僵尸态回收",
+  "subtitle": "ngx_http_lua_co_status_t 定义 5 种协程状态，父活子亡未等待时先入 ZOMBIE 暂存返回值",
+  "badge": "状态机",
+  "width": 1200,
+  "row_height": 176,
+  "states": [
+    {"id": "suspended", "label": "SUSPENDED (1)", "sub": "刚创建或 coroutine.yield 挂起，等待 resume", "row": 0, "col": 0, "tone": "amber", "icon": "zzz"},
+    {"id": "running", "label": "RUNNING (0)", "sub": "cur_co_ctx 正在 lua_resume 执行，或 I/O 挂起等待唤醒", "row": 0, "col": 1, "tone": "blue", "icon": "bolt"},
+    {"id": "normal", "label": "NORMAL (2)", "sub": "父协程调用 coroutine.resume 切入子协程时的中间态", "row": 0, "col": 2, "tone": "purple", "icon": "clock"},
+    {"id": "zombie", "label": "ZOMBIE (4)", "sub": "子轻线程先结束且父未 wait，挂入 zombie_child_threads", "row": 1, "col": 1, "tone": "amber", "icon": "server"},
+    {"id": "dead", "label": "DEAD (3)", "sub": "del_thread 摘除引用（entry 归还缓存）终态不可再唤醒", "row": 1, "col": 2, "tone": "green", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "suspended", "to": "running", "label": "spawn / resume", "tone": "blue", "curve": -18},
+    {"from": "running", "to": "suspended", "label": "coroutine.yield", "tone": "amber", "curve": 28},
+    {"from": "running", "to": "normal", "label": "父 resume 子协程", "tone": "purple", "curve": -18},
+    {"from": "normal", "to": "running", "label": "子 yield 或结束", "tone": "blue", "curve": 28},
+    {"from": "running", "to": "zombie", "label": "子先退出且父活未 wait", "tone": "amber", "curve": -22},
+    {"from": "zombie", "to": "dead", "label": "父 wait / kill / 父退出", "tone": "green", "curve": -18},
+    {"from": "running", "to": "dead", "label": "已 wait / kill / entry 退出", "tone": "green", "style": "dashed", "curve": 22}
+  ],
+  "guards_title": "调度器硬护栏（ngx_http_lua_uthread.c + ngx_http_lua_util.c）",
+  "guards": [
+    "父子归属约束：仅 parent_co_ctx 可对子轻线程执行 wait 或 kill，否则报 killer not parent / only the parent coroutine can wait",
+    "子请求防误杀：sub_coctx->pending_subreqs > 0 时 kill 直接拒绝返回 pending subrequests",
+    "entry 线程缓存复用：lua_resetthread 仅复用 entry_co_ctx（默认 1,024 槽约 496 KiB），子轻线程走 luaL_unref 交由 GC"
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_common.h:535-541、ngx_http_lua_uthread.c 与 ngx_http_lua_util.c:1362-1600。"
+}

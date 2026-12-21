@@ -1,0 +1,72 @@
+{
+  "type": "log_tape",
+  "title": "TCP上游双工布局：读写协程分离与UDP单槽对比",
+  "subtitle": "TCP Cosocket 拆分 read/write 两套协程指针与等待位支持双轻线程全双工，UDP 仅有一槽故报 socket busy",
+  "badge": "双工剖面",
+  "width": 1260,
+  "panels": [
+    {
+      "label": "(a) TCP Cosocket (ngx_http_lua_socket_tcp_upstream_t)：读写独立挂载双轻线程，单向重入触发 check_busy",
+      "replicas": [
+        {
+          "label": "读路径槽位",
+          "role": "Reader 轻线程",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "read_co_ctx*", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "read_waiting", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "read_ev_hdlr", "state": "committed"},
+            {"idx": 4, "term": 4, "cmd": "read_retvals", "state": "committed"}
+          ]
+        },
+        {
+          "label": "写/建连槽位",
+          "role": "Writer 轻线程",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "write_co_ctx*", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "write/conn_w", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "write_ev_hdlr", "state": "committed"},
+            {"idx": 4, "term": 4, "cmd": "write_retvals", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "receive() 只检 conn_waiting 与 read_waiting，send() 只检 conn_waiting 与 write_waiting；4 帧 15 ms RTT 从 60 ms 降至约 18 ms"
+    },
+    {
+      "label": "(b) UDP Cosocket (ngx_http_lua_socket_udp_upstream_t) 与跨请求护栏 (u->request != r)",
+      "replicas": [
+        {
+          "label": "UDP 单槽结构",
+          "role": "Issue #1852 根因",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "co_ctx* (单)", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "waiting:1", "state": "conflict"},
+            {"idx": 3, "term": 3, "cmd": "并发 send 冲突", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "生命周期护栏",
+          "role": "单请求绑定",
+          "icon": "server",
+          "tone": "red",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "u->request != r", "state": "conflict"},
+            {"idx": 2, "term": 2, "cmd": "报 bad request", "state": "conflict"},
+            {"idx": 3, "term": 3, "cmd": "仅走 setkeepalive", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "Cosocket 绑定创建时的 ngx_http_request_t，不能存入模块全局表跨请求共享；复用只经 setkeepalive 池化"
+    }
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_socket_tcp.h:87-158、socket_udp.h:36-61 与 Issue #1852。"
+}

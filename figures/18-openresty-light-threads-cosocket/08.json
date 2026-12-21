@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "19阶段可yield边界与异步卸荷选型决策树",
+  "subtitle": "NGX_HTTP_LUA_CONTEXT_YIELDABLE 仅涵盖 11 个协程阶段，其余 8 个 lua_pcall 同步阶段禁用 Cosocket 与 ngx.sleep",
+  "badge": "阶段选型",
+  "width": 1200,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "当前钩子是否在 YIELDABLE 11 阶段位掩码内？"},
+    {"id": "q2", "kind": "question", "label": "请求路径是否需并发多下游或全双工？"},
+    {"id": "o_direct", "kind": "recommend", "label": "直调 Cosocket + setkeepalive", "detail": "rewrite/access/precontent/content/timer/ssl_cert 等阶段直接非阻塞读写", "tone": "green"},
+    {"id": "o_thread", "kind": "recommend", "label": "ngx.thread.spawn 并行扇出 / 双工", "detail": "多子线程重叠 RTT 或分离 reader/writer；收尾必 wait 或 kill 防悬留", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "非可 yield 阶段（log/filter/balancer/init_worker）是否高 QPS？"},
+    {"id": "o_timer0", "kind": "recommend", "label": "低频控制面：ngx.timer.at(0, fn)", "detail": "在伪请求 CONTEXT_TIMER 内跑 Cosocket；受 max_running=256 / pending=1,024 限额", "tone": "amber"},
+    {"id": "o_batch", "kind": "recommend", "label": "高频热路径：环缓 + 单 timer.every / semaphore", "detail": "log_by_lua 仅入 Worker 表缓冲，1 个后台定时器按 200 ms 批量发 Cosocket", "tone": "green"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：在 balancer / filter 调阻塞 C 库或每请求 timer.at(0)", "detail": "阻塞 C 库卡死整 Worker 81 倍跌吞吐；187.5 req/s/Worker 下 5.46 s 打满 1,024 pending timers", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "是（11 阶段）", "tone": "green"},
+    {"from": "q1", "to": "q3", "label": "否（8 同步阶段）", "tone": "amber"},
+    {"from": "q2", "to": "o_direct", "label": "单下游顺序调用", "tone": "green"},
+    {"from": "q2", "to": "o_thread", "label": "多下游 / 全双工", "tone": "blue"},
+    {"from": "q3", "to": "o_timer0", "label": "低频事件", "tone": "amber"},
+    {"from": "q3", "to": "o_batch", "label": "高频请求日志/上报", "tone": "green"},
+    {"from": "o_timer0", "to": "warn", "label": "高 QPS 滥用", "tone": "red"}
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_util.h:35-45、timer.c、semaphore.c 与 calc/18.py。"
+}

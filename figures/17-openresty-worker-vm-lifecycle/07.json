@@ -1,0 +1,69 @@
+{
+  "type": "log_tape",
+  "title": "ngx.ctx引用槽位分配、SSL继承与重定向清空",
+  "subtitle": "ngx.ctx真实实体存放在注册表数组ngx_lua_ctx_tables，请求上下文只存整型ref；内部重定向清零r->ctx即丢引用",
+  "badge": "槽位纸带",
+  "panels": [
+    {
+      "label": "(a) TLS握手写入ssl_ctx与首次HTTP请求继承：r->pool绑定cleanup，SSL ctx通过元表__index向下透传",
+      "replicas": [
+        {
+          "label": "ngx_lua_ctx_tables",
+          "role": "Registry 数组表",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "free_head=0", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "ssl_ctx (c->pool)", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "req1_ctx mt->[1]", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "req2_ctx (独立)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "r->ctx[lua]",
+          "role": "请求模块上下文",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "ssl->ctx_ref=1", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "ctx->ctx_ref=2", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "resty.core.ctx 以 upvalue 持有 ctxs 表，FFI 读 ctx_ref 后直接 ctxs[ref] 走 JIT 快速路径"
+    },
+    {
+      "label": "(b) ngx.exec / error_page 内部重定向：Nginx 核心 memzero(r->ctx)，新 location 分配槽位 3 而旧槽位 2 滞留至 r->pool 销毁",
+      "replicas": [
+        {
+          "label": "ngx_lua_ctx_tables",
+          "role": "旧表仍被cleanup锚定",
+          "icon": "crown",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "free_head=0", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "ssl_ctx (存活)", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "旧req1_ctx(孤立)", "state": "conflict"},
+            {"idx": 3, "term": 2, "cmd": "新req1_ctx(空表)", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "r->ctx[lua]",
+          "role": "重定向后重建ctx",
+          "icon": "server",
+          "tone": "red",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "memzero清空旧ctx", "state": "conflict"},
+            {"idx": 2, "term": 2, "cmd": "新ctx_ref=3(丢数据)", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "error_page 跳转或 ngx.req.set_uri(uri, true) 后 log_by_lua 看到的 ngx.ctx 已为空表，旧表挂在 r->pool 等请求结束释放"
+    }
+  ],
+  "note": "源码：ngx_http_lua_ctx.c:116-166、ngx_http_lua_util.c:2375/2817、resty/core/ctx.lua。"
+}

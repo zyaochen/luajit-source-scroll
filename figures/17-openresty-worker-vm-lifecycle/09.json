@@ -1,0 +1,49 @@
+{
+  "type": "matrix_diff",
+  "title": "三起OpenResty运行时公开事故根因与防线对照",
+  "subtitle": "跨Kong、Apache APISIX与lua-nginx-module本身，全部栽在阶段生命周期与共享配额边界",
+  "badge": "事故复盘",
+  "width": 1160,
+  "name_col_width": 186,
+  "name_col_title": "公开事故",
+  "columns": ["触发路径与源码位点", "线上故障现象", "放大或沉默机制", "根治方案与防线"],
+  "rows": [
+    {
+      "name": "Kong #3193",
+      "subtitle": "lua-nginx-module#1057",
+      "badge": "r->ctx清零",
+      "tone": "amber",
+      "cells": [
+        "上游超时触发Nginx error_page内部重定向，核心memzero(r->ctx)",
+        "502/504请求进log_by_lua时ngx.ctx变空，日志插件静默丢弃全部超时记录",
+        "旧ctx表滞留于ngx_lua_ctx_tables直至r->pool销毁；盲用ctxdump不成对反致泄漏",
+        "在ngx.ctx外保留关键路由ID，或升级至使用ngx.var与无重定向错误拦截"
+      ]
+    },
+    {
+      "name": "APISIX #14204",
+      "subtitle": "batch-processor 2026",
+      "badge": "静默丢定时器",
+      "tone": "red",
+      "cells": [
+        "慢日志后端3 s超时叠batch_max_size=1，1,400 req/s打满4,096 running_timers",
+        "ngx_http_lua_timer_handler跳goto failed直接丢弃回调，同Worker所有健康logger瘫痪",
+        "回调未运行致pending_entries永不递减，236 s锁死8,192上限且无法自愈至reload",
+        "扩大batch_max_size（如64将并发压至66）并改单长驻worker定时器消费队列"
+      ]
+    },
+    {
+      "name": "PR #2531 & Kong #8230",
+      "subtitle": "lua_code_cache off",
+      "badge": "每请求建VM",
+      "tone": "purple",
+      "cells": [
+        "server_rewrite_by_lua先取全局L再create_ctx建请求VM；Kong在nobody重跑init_by_lua",
+        "PR #2531触发VM错位ngx.ctx为nil报500；Kong #8230读root专属.kong_env报EACCES",
+        "每请求重建VM销毁MCode（4.5 ms vs 0.045 ms），SSL阶段仍未适配cache off",
+        "生产CI门禁锁定lua_code_cache on；源码修复为create_ctx后再取请求专属L"
+      ]
+    }
+  ],
+  "note": "一手链接：Kong#3193、lua-nginx-module#1057、apache/apisix#14204、lua-nginx-module#2531、Kong#8230。"
+}

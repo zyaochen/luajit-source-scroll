@@ -1,0 +1,31 @@
+{
+  "type": "spacetime",
+  "title": "Cosocket异步时序：EAGAIN让出到epoll恢复",
+  "subtitle": "单 Worker 进程用非阻塞 recv/send + epoll 事件注册 + lua_yield/lua_resume 让同步代码重叠等待上游 RTT",
+  "badge": "异步时序",
+  "width": 1200,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "co", "label": "Lua 轻线程", "role": "cur_co_ctx->co", "tone": "blue", "icon": "bolt"},
+    {"id": "sock", "label": "Cosocket C 层", "role": "socket_tcp.c", "tone": "purple", "icon": "server"},
+    {"id": "epoll", "label": "Nginx epoll 循环", "role": "ngx_event_t + 定时器", "tone": "green", "icon": "clock"},
+    {"id": "peer", "label": "上游服务", "role": "TCP 20 ms RTT", "tone": "amber", "icon": "server"}
+  ],
+  "events": [
+    {"node": "co", "t": 3.4, "t2": 6.6, "kind": "gc_pause", "label": "协程挂起 (Worker 处理其他 40 个请求)", "pos": "above", "tone": "amber"},
+    {"node": "epoll", "t": 6.8, "kind": "dot", "label": "EPOLLIN 触发 tcp_handler", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "co", "to": "sock", "t1": 0.6, "t2": 1.6, "label": "sock:receive(n)", "mono": true, "tone": "blue"},
+    {"from": "sock", "to": "peer", "t1": 1.7, "t2": 2.4, "label": "c->recv() -> NGX_AGAIN", "mono": true, "tone": "amber"},
+    {"from": "sock", "to": "epoll", "t1": 2.5, "t2": 3.2, "label": "handle_read_event + add_timer", "mono": true, "tone": "purple"},
+    {"from": "sock", "to": "co", "t1": 3.2, "t2": 3.6, "label": "lua_yield(L,0) -> NGX_AGAIN", "mono": true, "tone": "red", "dashed": true},
+    {"from": "peer", "to": "epoll", "t1": 5.5, "t2": 6.6, "label": "TCP 响应报文到达", "tone": "green"},
+    {"from": "epoll", "to": "sock", "t1": 6.9, "t2": 7.8, "label": "read_handler -> c->recv() OK", "mono": true, "tone": "green"},
+    {"from": "sock", "to": "co", "t1": 8.0, "t2": 9.3, "label": "prepare_retvals + lua_resume(nret)", "mono": true, "tone": "blue"}
+  ],
+  "callouts": [
+    {"node": "epoll", "t": 5.0, "text": "2,000 req/s/Worker 下仅约 40.5 个挂起协程，单 OS 线程绝不阻塞在 read() 系统调用。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_socket_tcp.c:2408-3147、3658-3969、6420-6515 与 calc/18.py。"
+}

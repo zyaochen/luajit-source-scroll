@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "轻线程与原生协程对照：事件唤醒与栈缓存差异",
+  "subtitle": "OpenResty 劫持 coroutine.* 挂接根 VM 以支持非阻塞 API，但只有 ngx.thread 由事件循环独立驱动",
+  "badge": "调度对照",
+  "width": 1260,
+  "name_col_width": 196,
+  "name_col_title": "协程模型",
+  "columns": ["创建与引用锚定", "唤醒驱动者", "I/O yield 透传行为", "结束回收与异常传播"],
+  "rows": [
+    {
+      "name": "entry_co_ctx",
+      "subtitle": "请求入口轻线程",
+      "badge": "每请求 1 个",
+      "tone": "blue",
+      "cells": [
+        "ngx_http_lua_new_thread 优先从 cached_lua_threads（1,024 槽）借用并写 exdata2",
+        "Nginx 阶段入口与 epoll / 定时器回调自动调用 ngx_http_lua_run_thread",
+        "遇 Cosocket / sleep 直接 lua_yield(L,0) 返回 NGX_AGAIN 交还事件循环",
+        "若仍有活跃 uthreads 则仅设 DEAD 等待子线程；异常中止整请求并报 500"
+      ]
+    },
+    {
+      "name": "ngx.thread.spawn",
+      "subtitle": "用户轻线程 (is_uthread=1)",
+      "badge": "独立调度",
+      "tone": "green",
+      "cells": [
+        "父线程入 posted_threads，子线程获独立 co_ref 锚定于注册表防 GC 误收，ctx->uthreads++",
+        "立即抢先执行直至首次 I/O 让出，之后由自身 epoll / 定时器 / 信号量事件直接唤醒",
+        "独立持有 cleanup 与 sleep 事件；同请求多子线程并发重叠等待多个上游 RTT",
+        "父未 wait 先入 ZOMBIE 存返回值；异常记日志并经 wait 返回 false, err"
+      ]
+    },
+    {
+      "name": "OpenResty coroutine.*",
+      "subtitle": "封装协程 (is_uthread=0)",
+      "badge": "父子驱动",
+      "tone": "amber",
+      "cells": [
+        "可 yield 阶段在根 VM 上 lua_newthread，不写 co_ref（靠 Lua 变量保活）",
+        "必须由父协程显式 coroutine.resume 触发，父切 NORMAL，子 yield 时由调度器 xmove 回父",
+        "内部调 Cosocket / sleep 仍可透传让出给 Nginx 事件循环，但不会与父并发执行",
+        "不入 ZOMBIE；异常由 resume 返 false, err（coroutine.wrap 置 propagate_error 上抛）"
+      ]
+    },
+    {
+      "name": "标准 Lua coroutine._*",
+      "subtitle": "filter 阶段回退路径",
+      "badge": "无事件接管",
+      "tone": "red",
+      "cells": [
+        "header/body filter（ctx=0x020/0x040）或无 r 时自动退回 LuaJIT 原生 coroutine",
+        "纯 Lua 栈帧切换，完全脱离 ngx_http_lua_run_thread 与 Nginx 事件循环",
+        "不可调用 Cosocket / ngx.sleep；跨 C 边界让出直接触发 attempt to yield across C-call boundary",
+        "与普通 LuaJIT 线程一致，交由 GC 回收，无 ngx_http_lua_co_ctx_t 清理钩子"
+      ]
+    }
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_{uthread,coroutine,util}.c 与 openresty/luajit2 src/lj_api.c。"
+}

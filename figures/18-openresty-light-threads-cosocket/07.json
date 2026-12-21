@@ -1,0 +1,39 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "跨Worker池隔离拓扑：多进程乘数放大与端口耗尽",
+  "subtitle": "连接池驻留于各 Worker 私有 Lua 注册表，互不共享，上游连接上限按 节点数 x Worker数 x pool_size 乘数扩张",
+  "badge": "隔离拓扑",
+  "width": 1200,
+  "body_height": 470,
+  "nodes": [
+    {"id": "w1", "label": "Worker 1", "tag": "独立 VM + pool", "angle": -115, "tone": "blue", "icon": "server"},
+    {"id": "w2", "label": "Worker 2", "tag": "独立 VM + pool", "angle": -65, "tone": "blue", "icon": "server"},
+    {"id": "w16", "label": "Worker 16", "tag": "独立 VM + pool", "angle": -15, "tone": "blue", "icon": "server"},
+    {"id": "up", "label": "上游集群", "tag": "Redis / DB / API", "angle": 90, "tone": "red", "icon": "crown"},
+    {"id": "tw", "label": "本地协议栈", "tag": "28,232 临时端口", "angle": 195, "tone": "amber", "icon": "clock"}
+  ],
+  "groups": [
+    {"label": "单节点 16 个隔离 Worker（无跨进程共享池）", "members": ["w1", "w2", "w16"], "tone": "blue"},
+    {"label": "上游与端口资源红线", "members": ["up", "tw"], "tone": "red"}
+  ],
+  "edges": [
+    {"from": "w1", "to": "up", "label": "pool_size=100", "tone": "blue", "curve": 16},
+    {"from": "w2", "to": "up", "label": "pool_size=100", "tone": "blue", "curve": 0},
+    {"from": "w16", "to": "up", "label": "pool_size=100", "tone": "blue", "curve": -16},
+    {"from": "w1", "to": "tw", "label": "短连接 TIME_WAIT", "tone": "amber", "dashed": true, "curve": 18}
+  ],
+  "side_notes": [
+    {
+      "title": "连接数乘数放大",
+      "text": "10 节点 x 16 Worker x pool_size=100 = 16,000 条上游连接，直接击穿默认 Redis maxclients=10,000；需按单 Worker Little 定律收敛。",
+      "tone": "red"
+    },
+    {
+      "title": "无保活端口风暴",
+      "text": "单节点 10,000 req/s 走短连接 60 s 积压 600,000 TIME_WAIT（21.3 倍于 28,232 临时端口）；99.5% 复用可压至 3,000（降 200 倍）。",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_socket_tcp.c:1288-1306 与 calc/18.py。"
+}

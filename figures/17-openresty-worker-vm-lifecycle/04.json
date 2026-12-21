@@ -1,0 +1,38 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "单Worker主VM、并发请求协程与注册表锚定拓扑",
+  "subtitle": "主lua_State与全局Registry防GC误收挂起协程，exdata/exdata2指针O(1)直达当前Nginx请求上下文",
+  "badge": "VM内存拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "main", "label": "lmcf->lua", "tag": "主VM / global_State", "angle": -90, "tone": "blue", "icon": "crown"},
+    {"id": "reg", "label": "Registry 锚点", "tag": "co / sock / cache / ctx", "angle": -18, "tone": "purple", "icon": "server"},
+    {"id": "pool", "label": "协程缓存池", "tag": "1,024项 536 KiB", "angle": 54, "tone": "green", "icon": "clock"},
+    {"id": "req1", "label": "Entry Co #1", "tag": "496 B + exdata->r", "angle": 126, "tone": "amber", "icon": "server"},
+    {"id": "req2", "label": "Timer Co #k", "tag": "fake conn (fd=-1)", "angle": 198, "tone": "red", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "GC 根集合（常驻不收）", "members": ["main", "reg", "pool"], "tone": "blue"},
+    {"label": "活跃并发执行协程", "members": ["req1", "req2"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "reg", "to": "req1", "label": "luaL_ref 锚定", "tone": "purple", "curve": 16},
+    {"from": "req1", "to": "pool", "label": "lua_resetthread 回收", "tone": "green", "curve": -16},
+    {"from": "main", "to": "reg", "label": "47位掩码光指针键", "tone": "blue", "curve": 12},
+    {"from": "reg", "to": "req2", "label": "独立协程无r->ctx", "tone": "red", "dashed": true, "curve": -18}
+  ],
+  "side_notes": [
+    {
+      "title": "GC64 112 B + 384 B 栈",
+      "text": "openresty/luajit2 在 lua_State 尾部增加 exdata(r) 与 exdata2(co_ctx) 共 16 B，消除全局表查请求与 O(N) 协程链表扫描。",
+      "tone": "purple"
+    },
+    {
+      "title": "非挂起阶段直跑主 VM",
+      "text": "header/body_filter、log、set、balancer 等 8 个非挂起上下文直接 lua_pcall 主 L，不分配协程。",
+      "tone": "green"
+    }
+  ],
+  "note": "源码：ngx_http_lua_util.c:335/462、ngx_http_lua_module.c:1194、lj_obj.h:692、lj_api.c:1188。"
+}

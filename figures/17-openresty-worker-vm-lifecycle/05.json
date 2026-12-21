@@ -1,0 +1,29 @@
+{
+  "type": "state_machine",
+  "title": "OpenResty全生命周期阶段钩子与可挂起边界流转",
+  "subtitle": "19个上下文按能否yield分成两阵营：绿色为独立协程可挂起I/O，琥珀色在主L同步lua_pcall",
+  "badge": "阶段状态机",
+  "row_height": 168,
+  "states": [
+    {"id": "boot", "label": "init / init_worker", "sub": "Master建VM -> Worker启定时器", "row": 0, "col": 0, "tone": "blue", "icon": "crown"},
+    {"id": "ssl", "label": "ssl_*_by_lua*", "sub": "握手挂起；绑定c->pool", "row": 0, "col": 1, "tone": "green", "icon": "server"},
+    {"id": "rew", "label": "rewrite / access", "sub": "自后移至阶段末；可yield", "row": 0, "col": 2, "tone": "green", "icon": "server"},
+    {"id": "cont", "label": "precontent / content", "sub": "单location唯一起效内容源", "row": 1, "col": 2, "tone": "green", "icon": "server"},
+    {"id": "filt", "label": "balancer / filter", "sub": "主L同步lua_pcall；禁yield", "row": 1, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "log", "label": "log / exit_worker", "sub": "log居index 0；满千次trim", "row": 1, "col": 0, "tone": "amber", "icon": "clock"}
+  ],
+  "transitions": [
+    {"from": "boot", "to": "ssl", "label": "TLS接入", "tone": "blue", "curve": -16},
+    {"from": "ssl", "to": "rew", "label": "继承ssl ngx.ctx", "tone": "green", "curve": -16},
+    {"from": "rew", "to": "cont", "label": "鉴权放行", "tone": "green", "curve": 28},
+    {"from": "cont", "to": "filt", "label": "响应/选上游", "tone": "amber", "curve": 18},
+    {"from": "filt", "to": "log", "label": "连接收尾", "tone": "amber", "curve": 18},
+    {"from": "rew", "to": "log", "label": "ngx.exit短路", "tone": "red", "style": "dashed", "curve": 74}
+  ],
+  "guards_title": "阶段执行护栏（Phase Execution Guards）",
+  "guards": [
+    "NGX_HTTP_LUA_CONTEXT_YIELDABLE 覆盖 11 个可挂起上下文（含 timer 与 5 个 SSL 握手钩子），其余 8 个禁止 cosocket 与 ngx.sleep",
+    "rewrite/access/precontent 首次请求用 memmove 自移至阶段尾（no_postpone 可关）；log_by_lua* 在 postconfiguration 右移插至 index 0"
+  ],
+  "note": "源码：ngx_http_lua_common.h:157-175、ngx_http_lua_util.h:35-45、ngx_http_lua_module.c:931、ngx_http_lua_accessby.c:66。"
+}

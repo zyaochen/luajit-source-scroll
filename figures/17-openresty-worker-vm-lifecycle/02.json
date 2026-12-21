@@ -1,0 +1,32 @@
+{
+  "type": "spacetime",
+  "title": "Master建VM与fork页分裂：首轮GC即放大物理内存",
+  "subtitle": "init_by_lua*在Master预载20 MiB路由表，fork后短暂CoW共享，首轮GC写marked位拆成N份私有页",
+  "badge": "进程时序",
+  "width": 1120,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "master", "label": "Master 进程", "role": "配置解析与fork", "tone": "blue", "icon": "crown"},
+    {"id": "w1", "label": "Worker 0", "role": "业务请求处理", "tone": "green", "icon": "server"},
+    {"id": "w2", "label": "Worker N-1", "role": "业务请求处理", "tone": "green", "icon": "server"},
+    {"id": "helper", "label": "Cache Helper", "role": "缓存管理辅助进程", "tone": "slate", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "master", "t": 1.2, "kind": "dot", "label": "init_vm + init_by_lua*", "tone": "blue"},
+    {"node": "master", "t": 2.6, "kind": "dot", "label": "LUA_GCCOLLECT 固化20 MiB", "tone": "blue"},
+    {"node": "helper", "t": 5.8, "kind": "crash", "label": "立即销毁lmcf->lua", "tone": "slate"},
+    {"node": "w1", "t": 6.2, "kind": "dot", "label": "init_worker_by_lua*", "tone": "green"},
+    {"node": "w2", "t": 6.4, "kind": "dot", "label": "init_worker_by_lua*", "tone": "green"},
+    {"node": "w1", "t": 8.0, "t2": 9.3, "kind": "gc_pause", "label": "首轮GC写marked位", "pos": "above", "tone": "amber"},
+    {"node": "w2", "t": 8.2, "t2": 9.5, "kind": "gc_pause", "label": "5,120页CoW全分裂", "pos": "above", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "master", "to": "w1", "t1": 3.0, "t2": 4.0, "label": "fork() 只读CoW共享", "mono": true, "tone": "blue"},
+    {"from": "master", "to": "w2", "t1": 3.7, "t2": 4.7, "label": "fork() 继承20 MiB页表", "mono": true, "tone": "blue"},
+    {"from": "master", "to": "helper", "t1": 4.4, "t2": 5.3, "label": "fork() 继承lmcf->lua", "mono": true, "tone": "slate"}
+  ],
+  "callouts": [
+    {"node": "w2", "t": 8.8, "text": "8 Worker按160 MiB预算，16 Worker按320 MiB预算；SIGHUP热加载新老两代并存峰值翻倍至640 MiB。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "源码路径：ngx_http_lua_module.c:840、ngx_http_lua_api.c:195、ngx_http_lua_initworkerby.c:52。"
+}

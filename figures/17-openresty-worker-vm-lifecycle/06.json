@@ -1,0 +1,49 @@
+{
+  "type": "matrix_diff",
+  "title": "代码缓存开关与去闭包工厂热路径代价对照",
+  "subtitle": "lua_code_cache开关决定请求是复用已编译闭包还是重建整台VM，OpenResty进一步省去工厂外层包装",
+  "badge": "热路径对照",
+  "width": 1160,
+  "name_col_width": 190,
+  "name_col_title": "运行模式",
+  "columns": ["VM与模块生命周期", "代码加载与缓存键", "热路径调用开销", "JIT与生产后果"],
+  "rows": [
+    {
+      "name": "cache on (OpenResty)",
+      "subtitle": "OPENRESTY_LUAJIT",
+      "badge": "生产默认",
+      "tone": "green",
+      "cells": [
+        "复用Worker常驻lmcf->lua与package.loaded",
+        "直接缓存chunk闭包，键37 B（nhli_/nhlf_+32 hex MD5）",
+        "单次lua_rawgeti(L, -1, ref)零pcall零setfenv",
+        "JIT Trace持续累积；1,024协程池下每请求约0.045 ms"
+      ]
+    },
+    {
+      "name": "cache on (标准工厂)",
+      "subtitle": "!OPENRESTY_LUAJIT",
+      "badge": "传统兼容",
+      "tone": "blue",
+      "cells": [
+        "复用Worker常驻lmcf->lua与package.loaded",
+        "clfactory外包return function() ... end工厂函数",
+        "查cache表后lua_pcall工厂再为闭包绑定环境",
+        "多一次工厂调用与新闭包分配，略增GC分配速率"
+      ]
+    },
+    {
+      "name": "cache off (重建VM)",
+      "subtitle": "ngx_http_lua_create_ctx",
+      "badge": "仅限本地调试",
+      "tone": "red",
+      "cells": [
+        "每请求ngx_http_lua_init_vm新建VM并重跑init_by_lua*",
+        "绕过code_cache_key，每请求重读磁盘并重新解析编译",
+        "请求结束即cleanup_vm，约4.5 ms/请求（百倍开销）",
+        "清空全部MCode且无JIT；nobody重跑init易触权限崩溃"
+      ]
+    }
+  ],
+  "note": "源码：ngx_http_lua_cache.c、ngx_http_lua_clfactory.c:753、ngx_http_lua_util.h:312-353；耗时算例见calc/17.py。"
+}

@@ -1,0 +1,54 @@
+{
+  "type": "evolution_chain",
+  "title": "同步写法跑非阻塞：轻线程、Cosocket与连接池演进",
+  "subtitle": "OpenResty 把 Nginx epoll 事件循环包装进 Lua 协程，四层机制逐步消除回调地狱与短连接损耗",
+  "badge": "演进链",
+  "width": 1200,
+  "cols": 3,
+  "steps": [
+    {
+      "era": "第 1 层 · 协程调度",
+      "title": "ngx.thread 轻线程与 posted_threads",
+      "problem": "单线程 C 模块写异步状态机割裂控制流，原生 coroutine 只能由 Lua 侧手动 resume",
+      "breakthrough": "每请求 720 B 轻线程直挂根 VM，事件就绪由 ngx_http_lua_run_thread 自动唤醒，配合 lua_resetthread 复用 1,024 槽",
+      "new_pain": "父子共享单槽 ctx->downstream 与多线程 wait 残留状态易触发空指针或返回值串台",
+      "tone": "blue"
+    },
+    {
+      "era": "第 2 层 · 非阻塞 I/O",
+      "title": "Cosocket 全双工 epoll 异步收发",
+      "problem": "阻塞 C 调用占满单 Worker OS 线程，20 ms RTT 下 16 Worker 吞吐从 64,000 req/s 塌陷至 790 req/s（81 倍）",
+      "breakthrough": "遇 EAGAIN 即挂读写事件与定时器并 lua_yield(L,0)；读写拆分为 read_co_ctx 与 write_co_ctx 支持双轻线程全双工",
+      "new_pain": "非可 yield 阶段（filter/log/balancer/init）以 lua_pcall 同步执行，直接禁调 Cosocket",
+      "tone": "green"
+    },
+    {
+      "era": "第 3 层 · 连接保活",
+      "title": "setkeepalive 池化与 backlog 直交",
+      "problem": "10,000 req/s 短连接 60 s 积压 600,000 TIME_WAIT，远超 Linux 28,232 临时端口并耗尽 12 核 TLS CPU",
+      "breakthrough": "单块 userdata 维护 cache/free 双链表与 backlog 排队；2026 PR #2544 引入所有权直交根治池容量击穿",
+      "new_pain": "连接池按 Worker 进程隔离，未按 Little 定律收敛时会按 节点数 x Worker数 x pool_size 放大冲垮上游",
+      "tone": "amber"
+    }
+  ],
+  "branches": [
+    {
+      "title": "并行扇出与全双工路线",
+      "detail": "ngx.thread.spawn 并发拉取多下游或分离读写协程，受单请求生命周期与 check_busy 护栏约束",
+      "tone": "teal"
+    },
+    {
+      "title": "不可 yield 阶段卸荷路线",
+      "detail": "log_by_lua 等阶段写入 Worker 内存环缓，由单 ngx.timer.every 与 resty.semaphore 批量异步冲刷",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "一手源码基线",
+      "text": "lua-nginx-module v0.10.31 (4b21d8f5fd) + openresty/luajit2 v2.1-20261117；所有数值与 calc/18.py 一致。",
+      "tone": "slate"
+    }
+  ],
+  "note": "来源：lua-nginx-module v0.10.31 src/ngx_http_lua_{uthread,util,socket_tcp}.c 与 calc/18.py。"
+}
