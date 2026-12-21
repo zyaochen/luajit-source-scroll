@@ -1,0 +1,21 @@
+{
+  "title": "LuaJIT 源码长卷",
+  "repo": "zyaochen/luajit-source-scroll",
+  "github_user": "zyaochen",
+  "author": "chenziyao",
+  "description": "按「机制 → 源码 → 演进」三步讲清 LuaJIT 2.1（v2.1 / openresty-luajit2）与 OpenResty 运行时的手绘读本",
+  "prefix": "LJT",
+  "stages": [
+    "值表示、容器与内存布局",
+    "字节码与 DynASM 解释器",
+    "Trace JIT 编译与机器码生成",
+    "垃圾回收与内存分配器",
+    "FFI 跨语言与 C 类型系统",
+    "OpenResty 生产运行时与线上诊断"
+  ],
+  "min_chars": 20000,
+  "max_chars": 50000,
+  "min_figs": 8,
+  "min_refs": 15,
+  "min_runbook_items": 8
+}
