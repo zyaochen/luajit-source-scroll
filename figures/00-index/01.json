@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "LuaJIT 与 OpenResty 六代跃迁：从 1.x 模板 JIT 走到 GC64、FFI 与云原生网关",
+  "width": 1300,
+  "steps": [
+    {
+      "era": "LuaJIT 1.x (2005–2008)",
+      "title": "方法级模板 JIT",
+      "problem": "PUC-Rio Lua 5.1 解释执行吞吐受限，传统静态编译难以处理动态类型",
+      "breakthrough": "Mike Pall 以 DynASM 生成方法级机器码，首次在脚本语言上逼近 C 级热点吞吐",
+      "new_pain": "缺乏跨调用内联、类型特化与动态循环逃逸分析，仅支持 x86 32 位",
+      "tone": "amber"
+    },
+    {
+      "era": "LuaJIT 2.0 (2009–2012)",
+      "title": "汇编解释器 + Trace JIT + FFI",
+      "problem": "方法级 JIT 面对动态元表与多态热循环优化空间见顶",
+      "breakthrough": "重写 DynASM 汇编解释器、线性 SSA IR Trace JIT、Allocation Sinking 与零拷贝 FFI",
+      "new_pain": "x86-64 受限于低 2 GiB 地址空间（Linux MAP_32BIT 仅约 1 GiB），大内存网关频繁 OOM",
+      "tone": "amber"
+    },
+    {
+      "era": "OpenResty 1.x (2011–2018)",
+      "title": "Cosocket 与 lua-resty-core FFI 化",
+      "problem": "Nginx Worker 内用阻塞 I/O 或旧 Lua C API（BC_FUNCC）导致事件循环卡死与 Trace 碎裂",
+      "breakthrough": "单 Worker 单 VM + 轻线程 Cosocket 非阻塞 epoll，lua-resty-core 将 182 处 API 改写为 FFI",
+      "new_pain": "非 GC64 2 GiB 红线撞顶；shdict 全局自旋锁与旧 PCRE1 成为多核网关瓶颈",
+      "tone": "blue"
+    },
+    {
+      "era": "LuaJIT 2.1 + GC64 (2015–2021)",
+      "title": "47 位 GC64、ARM64 与 string.buffer",
+      "problem": "非 GC64 低地址空间耗尽，ARM64 云原生服务器与 Apple Silicon 生态兴起",
+      "breakthrough": "LJ_GC64 打破 2 GiB 限制（OpenResty 1.15.8.1 默认启用），新增 ARM64 后端与 string.buffer",
+      "new_pain": "上游采用滚动发布且无分代 GC；openresty/luajit2 维护网关专属扩展并跟进安全修复",
+      "tone": "blue"
+    },
+    {
+      "era": "2022–2025",
+      "title": "抗碰撞哈希、PCRE2 与硬件安全加固",
+      "problem": "CVE-2024-39702 暴露 CRC32 HashDoS；PCRE1 退役；Xcode 16 ICF、CET/BTI 与 MCode 跳距踩坑",
+      "breakthrough": "切回抗碰撞双层 ARX 哈希、OpenResty 1.25+ 全面迁 PCRE2 JIT、68354f4447 终结八年 MCode 跳距风暴",
+      "new_pain": "超大规则集路由与复杂加密解析仍受单线程 GC 停顿与 NYI 边界约束",
+      "tone": "blue"
+    },
+    {
+      "era": "2026 基线",
+      "title": "LuaJIT 2.1 滚动演进与混合网关架构",
+      "problem": "纯脚本难以兼顾超大规模规则匹配与硬实时尾延迟上限",
+      "breakthrough": "LuaJIT v2.1（b82d612fe6）回移 bitop 字节码；网关演化出 LuaJIT 胶水 + Rust/C FFI 热内核范式",
+      "new_pain": "全书锚定 LuaJIT v2.1（b82d612fe6）、openresty/luajit2（v2.1-20261117）与 lua-nginx-module（v0.10.31）",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "text": "LuaJIT 的核心哲学是用极致的局部数据紧凑性（8 B NaN-tagged TValue、128 B Hotcount 表、线性双向 SSA IR）换取接近手写汇编的热路径吞吐；而 OpenResty 将它嵌入 Nginx 单线程事件循环，成就了云原生边缘网关的高密度基建。",
+      "tone": "purple"
+    }
+  ]
+}
