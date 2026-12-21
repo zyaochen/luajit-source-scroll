@@ -1,0 +1,29 @@
+{
+  "type": "decision_tree",
+  "title": "预编译ljbc加载决策树：FR2兼容与安全边界判定",
+  "subtitle": "对照 lj_lex_setup 与 bcread_header 逐关校验魔数、安全模式、版本与 GC64 帧布局标志",
+  "badge": "加载决策树",
+  "width": 1220,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "字节码来源是否完全可信（己方构建产物而非用户输入）？"},
+    {"id": "anti_sec", "kind": "antipattern", "label": "反模式：默认 mode='bt' 加载外部输入", "detail": "LuaJIT 刻意不做字节码校验，畸形 .ljbc 可致堆越界或任意崩溃（LuaJIT#1453）", "tone": "red"},
+    {"id": "q2", "kind": "question", "label": "首字节为 0x1b 'L' 'J' 且前面无 BOM / #! 附加头？"},
+    {"id": "ok_text", "kind": "recommend", "label": "走文本源码单趟编译（安全推荐 load(..., 't')）", "detail": "带 BOM/shebang 后紧跟 0x1b 会被 lj_lex_setup 直接以 LJ_ERR_BCBAD 拒绝", "tone": "teal"},
+    {"id": "q3", "kind": "question", "label": "头字段 version==2 且 flags & BCDUMP_F_FR2(0x08) 匹配目标 VM？"},
+    {"id": "anti_fr2", "kind": "antipattern", "label": "加载失败：cannot load incompatible bytecode", "detail": "GC64(FR2=1) 与非 GC64(FR2=0) 栈帧槽宽不同，bcread_header:403 直接拒载", "tone": "red"},
+    {"id": "q4", "kind": "question", "label": "是否需跨架构或可复现构建（CI 缓存 / 跨 32 与 64 位分发）？"},
+    {"id": "ok_cross", "kind": "recommend", "label": "使用 luajit -bW/-bX -d（+ 可选 -g 保留行号）", "detail": "LexState.fr2 支持单主机双发，-d 堆排序模板表哈希段消除构建非确定性", "tone": "green"},
+    {"id": "ok_native", "kind": "recommend", "label": "使用原生 luajit -b -s 剥离调试信息（约省 27.81%）", "detail": "校验目标 VM 与构建端均支持 BCDUMP_F_BITOP(0x10) 与 BCDUMP_F_FFI(0x04)", "tone": "blue"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "anti_sec", "label": "否（不可信输入）", "tone": "red"},
+    {"from": "q1", "to": "q2", "label": "是（受控产物）", "tone": "green"},
+    {"from": "q2", "to": "ok_text", "label": "否（纯 Lua 源码）", "tone": "teal"},
+    {"from": "q2", "to": "q3", "label": "是（合法 .ljbc 头）", "tone": "blue"},
+    {"from": "q3", "to": "anti_fr2", "label": "不匹配（FR2/版本错位）", "tone": "red"},
+    {"from": "q3", "to": "q4", "label": "匹配（校验通过）", "tone": "green"},
+    {"from": "q4", "to": "ok_cross", "label": "是（跨平台/确定性）", "tone": "green"},
+    {"from": "q4", "to": "ok_native", "label": "否（同构本机）", "tone": "blue"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_lex.c:526-537、src/lj_bcread.c:394-419、src/jit/bcsave.lua、LuaJIT#993/#1453 与 calc/05.py。"
+}

@@ -1,0 +1,32 @@
+{
+  "type": "state_machine",
+  "title": "循环指令三态机：原初态与JIT入口和黑名单切换",
+  "subtitle": "解析器生成原初态并预留连续枚举槽位，运行期由 Trace JIT 原地改写 OP 字节，导出时再反补丁还原",
+  "badge": "三态改写机",
+  "width": 1220,
+  "row_height": 115,
+  "states": [
+    {"id": "base", "label": "原初解释态", "sub": "FORI/FORL, ITERL, LOOP, FUNCF/V", "row": 0, "col": 0, "tone": "blue", "icon": "clock"},
+    {"id": "rec", "label": "Hotcount 触发录制", "sub": "热度计数器归零进入 lj_record", "row": 0, "col": 1, "tone": "amber", "icon": "bolt"},
+    {"id": "jit", "label": "JIT 编译态 (J*)", "sub": "JFORI/JFORL, JITERL, JLOOP, JFUNC*", "row": 0, "col": 2, "tone": "green", "icon": "crown"},
+    {"id": "black", "label": "黑名单解释态 (I*)", "sub": "IFORL, IITERL, ILOOP, IFUNC*", "row": 1, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "dump", "label": "字节码导出还原", "sub": "bcwrite_bytecode 反补丁还原原初态", "row": 1, "col": 2, "tone": "teal", "icon": "server"}
+  ],
+  "transitions": [
+    {"from": "base", "to": "rec", "label": "循环回边计数归零", "tone": "amber"},
+    {"from": "rec", "to": "jit", "label": "trace_stop: OP+=2, D=traceno", "tone": "green"},
+    {"from": "rec", "to": "black", "label": "连续 Abort 达上限: OP+=1", "tone": "red"},
+    {"from": "jit", "to": "base", "label": "jit.flush() 恢复 startins", "tone": "slate", "dashed": true},
+    {"from": "black", "to": "base", "label": "jit.flush() 重置 PROTO_ILOOP", "tone": "slate", "dashed": true},
+    {"from": "jit", "to": "dump", "label": "按 traceref(J,rd)->startins 复原", "tone": "teal"},
+    {"from": "black", "to": "dump", "label": "OP - IFORL + FORL 复原", "tone": "teal"}
+  ],
+  "guards_title": "lj_bc.h 静态次序契约（编译期 LJ_STATIC_ASSERT 锁死）",
+  "guards": [
+    "FORL+1 == IFORL 且 FORL+2 == JFORL（ITERL / LOOP / FUNCF / FUNCV 均保持完全一致的 +1/+2 偏移）",
+    "JFORL 编译成功时联动将循环头 FORI 改写为 JFORI，使首次进入循环即跳过解释器直切机器码",
+    "JFORL/JITERL/JLOOP 复用了 16 位 D 字段存放 Trace 编号 traceno，原跳转偏移备份在 GCtrace.startins",
+    "运行期调用 string.dump() 时，bcwrite_bytecode 必反补丁所有 J*/I* 指令，保证 .ljbc 仅含原初字节码"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_bc.h:172-238、src/lj_trace.c:197-535、src/lj_bcwrite.c:300-316。"
+}

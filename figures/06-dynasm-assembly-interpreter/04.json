@@ -1,0 +1,29 @@
+{
+  "type": "spacetime",
+  "title": "函数调用路径对照：汇编FastFunction绕过C栈帧同步",
+  "subtitle": "对比 BC_CALL 命中 math.abs 快路径（零 C 切换）与命中普通 C 函数 BC_FUNCC 的执行时序",
+  "badge": "调用时序",
+  "width": 1200,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "caller", "label": "Lua 调用帧", "role": "BC_CALL / ins_call", "tone": "blue", "icon": "server"},
+    {"id": "disp", "label": "DISPATCH 跳表", "role": "BC__MAX + i", "tone": "green", "icon": "bolt"},
+    {"id": "ff", "label": "->ff_math_abs", "role": "纯汇编快路径", "tone": "teal", "icon": "crown"},
+    {"id": "cfunc", "label": "BC_FUNCC / ffh", "role": "C 栈帧与状态同步", "tone": "amber", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "ff", "t": 3.0, "t2": 4.4, "kind": "dot", "label": "shl/shr清符号位", "tone": "teal"},
+    {"node": "cfunc", "t": 6.8, "t2": 8.6, "kind": "gc_pause", "label": "写L->base/top+vmstate=C", "pos": "above", "tone": "amber"}
+  ],
+  "messages": [
+    {"from": "caller", "to": "disp", "t1": 0.6, "t2": 1.6, "label": "mov PC, fn->pc; jmp [DISPATCH+OP*8]", "mono": true, "tone": "blue"},
+    {"from": "disp", "to": "ff", "t1": 1.8, "t2": 2.7, "label": "快路径：OP=104+i 直入 ff_math_abs", "tone": "green"},
+    {"from": "ff", "to": "caller", "t1": 4.6, "t2": 5.6, "label": "->fff_res1 还原 BASE + ins_next", "mono": true, "tone": "teal"},
+    {"from": "ff", "to": "cfunc", "t1": 5.8, "t2": 6.6, "label": "非数值参数 -> fff_fallback", "tone": "amber"},
+    {"from": "cfunc", "to": "caller", "t1": 8.8, "t2": 9.7, "label": "FFH_RETRY(0) 重试 / FFH_RES 返回", "tone": "amber"}
+  ],
+  "callouts": [
+    {"node": "ff", "t": 4.0, "text": "x86-64 !DUALNUM 下 math.abs(x) 全程约 23 条机器指令、0 次 C 函数调用、0 次 L->base/L->top 内存写入。", "side": "bottom", "tone": "teal"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/vm_x64.dasc:1718-1765, 2190-2218, 4889-4923 与 calc/06.py。"
+}

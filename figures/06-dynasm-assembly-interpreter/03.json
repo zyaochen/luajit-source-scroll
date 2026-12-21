@@ -1,0 +1,55 @@
+{
+  "type": "matrix_diff",
+  "title": "跨架构固定寄存器契约：x86-64精打细算而ARM64常驻常量",
+  "subtitle": "对照 vm_x64.dasc（POSIX System V 与 Win64）与 vm_arm64.dasc（AAPCS64）热状态寄存器分配",
+  "badge": "寄存器契约",
+  "width": 1240,
+  "name_col_width": 168,
+  "name_col_title": "解释器角色",
+  "columns": ["x64 POSIX", "x64 Win64", "ARM64 AAPCS64", "跨 C 调用保存", "核心设计意图"],
+  "rows": [
+    {
+      "name": "BASE",
+      "subtitle": "当前帧栈底",
+      "badge": "高频基址",
+      "tone": "blue",
+      "cells": ["rdx", "rdx", "x19", "x64 否 / ARM64 是", "x64 跨 C 调用后从 L->base 重载，省出 callee-save"]
+    },
+    {
+      "name": "PC",
+      "subtitle": "下条字节码指针",
+      "badge": "必驻留",
+      "tone": "blue",
+      "cells": ["rbx", "rsi", "x21", "全平台 callee-save", "指向下一条 4 B BCIns，前移 1 槽以配合预解码"]
+    },
+    {
+      "name": "DISPATCH / GL",
+      "subtitle": "跳表或全局基址",
+      "badge": "锚点",
+      "tone": "green",
+      "cells": ["r14 (DISPATCH)", "rbx (DISPATCH)", "x22 (GLREG)", "全平台 callee-save", "x64 负偏移达 g/J/hot；ARM64 正偏移 +3992 达跳表"]
+    },
+    {
+      "name": "KBASE",
+      "subtitle": "当前函数常量表",
+      "badge": "必驻留",
+      "tone": "teal",
+      "cells": ["r15", "rdi", "x20", "全平台 callee-save", "单次基址索引直取 GCproto 负偏移常量与数值表"]
+    },
+    {
+      "name": "RA / RB / RC(RD)",
+      "subtitle": "操作数与 OP",
+      "badge": "热解码",
+      "tone": "amber",
+      "cells": ["rcx / rbp / rax", "rcx / rbp / rax", "x27 / x17 / x28", "RB=rbp, RA/RC(ARM64)", "x64 用 ebp 兼任 OP、rax 兼任 RD 与返回值"]
+    },
+    {
+      "name": "L / 常量标签",
+      "subtitle": "状态与 NaN 哨兵",
+      "badge": "ARM64 红利",
+      "tone": "purple",
+      "cells": ["SAVE_L 栈槽", "SAVE_L 栈槽", "x23(L), x24-x26", "ARM64 全 callee-save", "ARM64 额外钉死 TISNUM/TISNUMhi/TISNIL 免反复构造"]
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/vm_x64.dasc:21-81、src/vm_arm64.dasc:30-79 与 calc/06.py。"
+}

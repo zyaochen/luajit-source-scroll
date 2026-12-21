@@ -1,0 +1,32 @@
+{
+  "type": "state_machine",
+  "title": "Dispatch双跳表六态切换：原地覆写免热路径分支",
+  "subtitle": "lj_dispatch_update 依 6 位 DISPMODE 位图覆写动态跳表 DDISP[0..160]，拦截后按静态表 SDISP[0..95] 二次派发",
+  "badge": "跳表状态机",
+  "width": 1220,
+  "row_height": 210,
+  "states": [
+    {"id": "interp", "label": "纯解释模式 (mode=0)", "sub": "FORL/LOOP/FUNCF -> I* 无计数", "row": 0, "col": 0, "tone": "slate", "icon": "server"},
+    {"id": "jit", "label": "JIT 热度计数 (DISPMODE_JIT)", "sub": "6 入口切回 hotloop/hotcall 减计数", "row": 0, "col": 1, "tone": "blue", "icon": "bolt"},
+    {"id": "rec", "label": "Trace 录制 (DISPMODE_REC)", "sub": "DDISP[0..95]=vm_record, CALL=callhook", "row": 0, "col": 2, "tone": "green", "icon": "crown"},
+    {"id": "hook", "label": "Debug Hook (INS/CALL/RET)", "sub": "DDISP 覆写 vm_inshook / vm_rethook", "row": 1, "col": 0, "tone": "amber", "icon": "clock"},
+    {"id": "static", "label": "静态二次派发 (SDISP)", "sub": "jmp [DISPATCH+OP*8+1288] 执行原指令", "row": 1, "col": 1, "tone": "teal", "icon": "server"},
+    {"id": "prof", "label": "采样剖析 (DISPMODE_PROF)", "sub": "SIGPROF 触发 DDISP[0..95]=vm_profhook", "row": 1, "col": 2, "tone": "purple", "icon": "bolt"}
+  ],
+  "transitions": [
+    {"from": "interp", "to": "jit", "label": "luaopen_jit / jit.on()", "tone": "blue", "curve": -16},
+    {"from": "jit", "to": "rec", "label": "hotcount 下溢 (56/112 次)", "tone": "green", "curve": -22},
+    {"from": "rec", "to": "jit", "label": "录制结束 -> memcpy 768 B", "tone": "blue", "curve": 24},
+    {"from": "jit", "to": "hook", "label": "lua_sethook 置位 hookmask", "tone": "amber", "curve": -14},
+    {"from": "jit", "to": "prof", "label": "lj_profile SIGPROF 信号", "tone": "purple", "curve": 14},
+    {"from": "hook", "to": "static", "label": "回调后重派发原字节码", "tone": "amber", "curve": 0},
+    {"from": "rec", "to": "static", "label": "lj_dispatch_ins 录完单步", "tone": "teal", "curve": 18},
+    {"from": "prof", "to": "static", "label": "采样后清 HOOK_PROFILE", "tone": "purple", "curve": 0}
+  ],
+  "guards_title": "跳表不变量与代价边界（src/lj_dispatch.c:98-219）",
+  "guards": [
+    "热路径每条字节码只执行单次 jmp [DISPATCH+OP*8]，不检查 hookmask、不判断 JIT 录制态、不测采样标志",
+    "状态变更仅由 lj_dispatch_update 批量覆写 768 B 指令区或 520 B 调用区；REC 与 PROF 期间自动停用 hotcount 避免重入"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_dispatch.c:98-219、src/vm_x64.dasc:2266-2441 与 calc/06.py。"
+}

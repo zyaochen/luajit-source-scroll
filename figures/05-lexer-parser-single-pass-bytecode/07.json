@@ -1,0 +1,92 @@
+{
+  "type": "matrix_diff",
+  "title": "常量加载与表构造路线对比：KSHORT到TDUP模板表",
+  "subtitle": "按常量类型与字面量结构分流编码：小整数免入池、模板表以 1 条 TDUP 替代 33 条逐项赋值",
+  "badge": "编码对比矩阵",
+  "width": 1240,
+  "name_col_title": "指令 / 路线",
+  "name_col_width": 200,
+  "col_weights": [1.0, 1.15, 1.25, 1.35, 1.25],
+  "columns": ["格式与编码", "常量池占用", "适用值域 / 条件", "运行期动作", "工程收益与边界"],
+  "rows": [
+    {
+      "name": "BC_KPRI / BC_KNIL",
+      "subtitle": "原语与连续 nil",
+      "badge": "零池",
+      "tone": "teal",
+      "cells": [
+        "AD：D 存 ~itype 或末槽",
+        "0 槽（不占 pt->k）",
+        "nil / false / true；KNIL 覆盖 A..D",
+        "直接写标签或循环置 nil",
+        "bcemit_nil 自动合并相邻 KPRI/KNIL 省指令"
+      ]
+    },
+    {
+      "name": "BC_KSHORT",
+      "subtitle": "16 位有符号小整数",
+      "badge": "免池",
+      "tone": "green",
+      "cells": [
+        "AD：D 存 int16 补码",
+        "0 槽（直嵌指令）",
+        "[-32768, +32767] 精确整数",
+        "直接符号扩展写入目标槽",
+        "for 步长 1 与小字面量零内存访存"
+      ]
+    },
+    {
+      "name": "BC_KNUM",
+      "subtitle": "浮点与大整数常量",
+      "badge": "正向池",
+      "tone": "blue",
+      "cells": [
+        "AD：D 索引 pt->k[+D]",
+        "8 B TValue（最多 65536）",
+        "超 int16 整数与双精度浮点",
+        "按基址+8*D 读取 TValue",
+        ".ljbc 用 33 位 ULEB128 将 0..63 压至 1 B"
+      ]
+    },
+    {
+      "name": "BC_KSTR / KCDATA",
+      "subtitle": "托管对象常量",
+      "badge": "负向池",
+      "tone": "purple",
+      "cells": [
+        "AD：D 索引 pt->k[~D]",
+        "4/8 B GCRef（最多 65536）",
+        "驻留字符串与 FFI 64 位/复数字面量",
+        "从负偏移加载 GCobj* 并加标签",
+        "KCDATA 自动置 PROTO_FFI 与 BCDUMP_F_FFI"
+      ]
+    },
+    {
+      "name": "BC_TNEW + TSET*",
+      "subtitle": "动态/空表构造",
+      "badge": "逐项写",
+      "tone": "amber",
+      "cells": [
+        "TNEW D=hbits(5b)|asize(11b)",
+        "0 模板表，字段逐个入池",
+        "空表或键/值非常量的表字面量",
+        "16 常量字段需 33 条指令(132 B)",
+        "asize 上限 2047(0x7ff)；多返回末项走 TSETM"
+      ]
+    },
+    {
+      "name": "BC_TDUP",
+      "subtitle": "常量模板表复制",
+      "badge": "省 96.97%",
+      "tone": "green",
+      "cells": [
+        "AD：D 指向负向池 GCtab",
+        "1 个模板 GCtab 驻留原型",
+        "含常量键或字符串键的表构造器",
+        "1 条指令(4 B) 整块 memcpy 克隆",
+        "哈希段 nil 键以自引用占位，需防数组 0 误染"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_parse.c:502-584, 1858-1956、src/lj_bcwrite.c:259-289 与 calc/05.py。"
+}

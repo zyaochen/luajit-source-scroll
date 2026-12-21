@@ -1,0 +1,52 @@
+{
+  "type": "matrix_diff",
+  "title": "Lua 闭包、C 闭包与 Fast Function 的内存与分发对照",
+  "subtitle": "同属 union GCfunc 却借 ffid 与 pc 分道扬镳（LJ_GC64=1 实测尺寸）",
+  "badge": "src/lj_obj.h",
+  "width": 1240,
+  "name_col_title": "函数形态",
+  "name_col_width": 210,
+  "columns": ["ffid 判别", "pc 指针指向", "上值存储", "GC64 尺寸公式", "JIT 特化策略"],
+  "rows": [
+    {
+      "name": "Lua 闭包 GCfuncL",
+      "subtitle": "用户脚本与模块函数",
+      "badge": "FF_LUA = 0",
+      "tone": "blue",
+      "cells": [
+        "ffid == 0\nisluafunc(fn)",
+        "proto_bc(pt)\n减 104 B 得原型",
+        "GCRef uvptr[n]\n间接指向 GCupval",
+        "40 + 8*n B\n4 上值占 72 B",
+        "少于 3 闭包特化闭包\n满 3 退化原型特化"
+      ]
+    },
+    {
+      "name": "C 闭包 GCfuncC",
+      "subtitle": "传统 Lua/C API 扩展",
+      "badge": "FF_C = 1",
+      "tone": "amber",
+      "cells": [
+        "ffid == 1\niscfunc(fn)",
+        "G(L)->bc_cfunc_ext\n外部 C 包装字节码",
+        "TValue upvalue[n]\n值内联无逃逸",
+        "48 + 8*n B\n4 上值占 80 B",
+        "常规 C 调用属 NYI\n易触发 Trace Abort"
+      ]
+    },
+    {
+      "name": "Fast Function",
+      "subtitle": "math/string/table 内建",
+      "badge": "ffid >= 2",
+      "tone": "green",
+      "cells": [
+        "ffid > 1\nisffunc(fn)",
+        "GG->bcff[ffid]\n汇编快路径分发",
+        "共用 GCfuncC\n按需内联 TValue",
+        "48 + 8*n B\n0 上值占 48 B",
+        "走 lj_ffrecord.c\n直接编译原生 SSA IR"
+      ]
+    }
+  ],
+  "note": "尺寸经 cc 实测 src/lj_obj.h（LJ_GC64=1）并由 calc/04.py 核验"
+}

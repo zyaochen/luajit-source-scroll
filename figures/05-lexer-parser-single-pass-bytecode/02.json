@@ -1,0 +1,34 @@
+{
+  "type": "spacetime",
+  "title": "单趟解析时序：词法扫描经ExpDesc直出GCproto",
+  "subtitle": "零 AST 分配：字符流一次遍历完成驻留、常量折叠、延迟发射、跳转回填与连续原型组装",
+  "badge": "编译时序",
+  "width": 1240,
+  "lane_height": 74,
+  "nodes": [
+    {"id": "lex", "label": "词法器 lj_lex.c", "role": "1 词素超前 + SBuf", "tone": "slate", "icon": "clock"},
+    {"id": "parse", "label": "解析器 lj_parse.c", "role": "递归下降 + ExpDesc", "tone": "blue", "icon": "bolt"},
+    {"id": "kt", "label": "常量表 fs->kt", "role": "去重 + GC 防回收锚", "tone": "teal", "icon": "server"},
+    {"id": "bc", "label": "指令栈 bcstack", "role": "BCInsLine 线性追加", "tone": "amber", "icon": "server"},
+    {"id": "proto", "label": "原型 GCproto", "role": "fs_finish 连续打包", "tone": "green", "icon": "crown"}
+  ],
+  "messages": [
+    {"from": "lex", "to": "kt", "t1": 0.6, "t2": 1.2, "label": "lj_parse_keepstr 锚定标识符(bool=true)", "tone": "teal"},
+    {"from": "lex", "to": "parse", "t1": 1.6, "t2": 2.2, "label": "ls->tok + tokval (256+ 保留字直查)", "tone": "slate"},
+    {"from": "parse", "to": "kt", "t1": 2.8, "t2": 3.4, "label": "const_num/const_gc 写入槽位(u32.hi=0)", "tone": "teal"},
+    {"from": "parse", "to": "bc", "t1": 4.0, "t2": 4.6, "label": "bcemit_INS 写指令 + 回填 fs->jpc 链", "tone": "blue"},
+    {"from": "parse", "to": "bc", "t1": 5.3, "t2": 5.9, "label": "jmp_patchval 回填真假分支与目标槽", "tone": "amber", "dashed": true},
+    {"from": "bc", "to": "proto", "t1": 6.8, "t2": 7.5, "label": "fs_fixup_bc 填 FUNCF/FUNCV/BC_NOT 头", "tone": "green"},
+    {"from": "kt", "to": "proto", "t1": 7.7, "t2": 8.4, "label": "fs_fixup_k 拆分负向 GCRef 与正向 TValue", "tone": "green"}
+  ],
+  "events": [
+    {"node": "parse", "t": 2.5, "label": "foldarith/foldbitop 折叠常量", "tone": "blue", "pos": "above"},
+    {"node": "parse", "t": 4.9, "label": "expr_toreg 落位/改写 A 槽", "tone": "amber", "pos": "above"},
+    {"node": "proto", "t": 8.8, "label": "单次 lj_mem_newgco 分配", "tone": "green", "kind": "commit", "pos": "above"}
+  ],
+  "callouts": [
+    {"node": "lex", "t": 0.4, "text": "BOM/shebang 后紧跟 0x1b 直接抛错", "side": "top", "tone": "red"},
+    {"node": "parse", "t": 6.3, "text": "语句末重置 freereg = nactvar", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_lex.c、src/lj_parse.c (bcemit_INS / fs_finish / fs_fixup_k)。"
+}

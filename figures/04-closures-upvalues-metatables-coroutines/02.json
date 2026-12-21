@@ -1,0 +1,46 @@
+{
+  "type": "log_tape",
+  "title": "单块连续 GCproto 让字节码与双向常量表零碎片共享",
+  "subtitle": "fs_finish 一次分配 532 B 示例（48 条指令、6 GC 常量、4 数值常量、5 上值，LJ_GC64=1）",
+  "badge": "src/lj_parse.c",
+  "width": 1320,
+  "panels": [
+    {
+      "label": "阶段一：对象头热冷分区 + 字节码 + 负偏移 GC 常量（0 .. 343 B）",
+      "callout": "pt->k 指向 344 B 处：负索引取 GC 常量，正索引取数值常量",
+      "replicas": [
+        {
+          "label": "前缀段",
+          "role": "0 .. 343 B",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": "0..63 B", "cmd": "热头 64 B", "state": "committed"},
+            {"idx": 2, "term": "64..103 B", "cmd": "冷头 40 B", "state": "normal"},
+            {"idx": 3, "term": "104..295 B", "cmd": "BC 192 B", "state": "committed"},
+            {"idx": 4, "term": "296..343 B", "cmd": "kgc 48 B", "state": "committed"}
+          ]
+        }
+      ]
+    },
+    {
+      "label": "阶段二：pt->k 锚点 + 正偏移数值常量 + 上值描述符 + 调试压缩段（344 .. 531 B）",
+      "callout": "一次 lj_mem_newgco 取代 6 次离散堆分配，funcproto(fn) 靠 fn->l.pc - 104 反向寻址",
+      "replicas": [
+        {
+          "label": "后缀段",
+          "role": "344 .. 531 B",
+          "tone": "teal",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 5, "term": "344..375 B", "cmd": "kn 32 B", "state": "committed"},
+            {"idx": 6, "term": "376..387 B", "cmd": "uv 12 B", "state": "committed"},
+            {"idx": 7, "term": "388..435 B", "cmd": "line 48 B", "state": "normal"},
+            {"idx": 8, "term": "436..531 B", "cmd": "dbg 96 B", "state": "normal"}
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "精确字节偏移来自 src/lj_parse.c fs_finish 与 calc/04.py（总计 sizept = 532 B）"
+}

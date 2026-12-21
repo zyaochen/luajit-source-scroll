@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "标准库四级分发树：57个汇编FF零切换与慢路径兜底",
+  "subtitle": "按构建期 LJLIB_* 标注与调用参数形态决定落入汇编快路径、预编译字节码还是 C 慢路径",
+  "badge": "分发决策树",
+  "width": 1200,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "该标准库函数是否以 LJLIB_LUA 标注（共 8 个）？"},
+    {"id": "o_lua", "kind": "recommend", "label": "加载为 GCfuncL 预编译字节码（如 table.remove / string.len）", "detail": "由 genlibbc.lua 编入 buildvm_libbc.h，解释器直跑且 JIT 自动内联", "tone": "teal"},
+    {"id": "q2", "kind": "question", "label": "该 C 库函数是否标为 LJLIB_ASM / LJLIB_ASM_（共 57 个）？"},
+    {"id": "o_cf", "kind": "recommend", "label": "LJLIB_CF 常规 C 函数（共 164 个，含 table.insert）", "detail": "fn->c.pc 指向 bc_cfunc_int(BC_FUNCC)，解释器走 C 栈同步，JIT 靠 LJLIB_REC 录制", "tone": "amber"},
+    {"id": "q3", "kind": "question", "label": "运行时参数个数与 TValue 类型标签是否命中汇编快路径？"},
+    {"id": "o_fast", "kind": "recommend", "label": "直跑 ->ff_* 纯汇编（math.abs / string.byte / type）", "detail": "fn->c.pc 指向 GG->bcff[i] (OP=104+i)，零 C 栈切换、fff_res1 直返调用帧", "tone": "green"},
+    {"id": "o_fb", "kind": "recommend", "label": "跳入 ->fff_fallback 调 lj_ffh_* 慢路径", "detail": "同步 L->base/top 后强转参数：返回 FFH_RETRY(0) 重试、FFH_RES(n) 直返或 FFH_TAILCALL(-1)", "tone": "blue"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：热路径传字符串给 math.abs 或多参调 string.byte", "detail": "每次强制跌入 fff_fallback 做 C 栈同步与类型强转，解释器单次耗时放大约 8 倍", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_lua", "label": "是 (8 个)", "tone": "teal"},
+    {"from": "q1", "to": "q2", "label": "否 (GCfuncC)", "tone": "blue"},
+    {"from": "q2", "to": "o_cf", "label": "否 (164 个)", "tone": "amber"},
+    {"from": "q2", "to": "q3", "label": "是 (28+29=57 个)", "tone": "green"},
+    {"from": "q3", "to": "o_fast", "label": "命中快路径", "tone": "green"},
+    {"from": "q3", "to": "o_fb", "label": "类型/参量不符", "tone": "blue"},
+    {"from": "o_fb", "to": "warn", "label": "高频触发", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_lib.h、src/lj_lib.c:75-150、src/host/buildvm_lib.c、src/lib_math.c、src/lib_table.c 与 calc/06.py。"
+}

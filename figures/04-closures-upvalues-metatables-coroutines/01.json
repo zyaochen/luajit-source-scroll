@@ -1,0 +1,55 @@
+{
+  "type": "evolution_chain",
+  "title": "原型共置、双态上值、负缓存与轻协程共筑执行骨架",
+  "subtitle": "从 Lua 5.0 离散对象到 LuaJIT 2.1 GC64 与 OpenResty 生产运行时的四重演进",
+  "badge": "LJT-04 总览",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "Lua 5.0/5.1 基准",
+      "title": "离散分配与朴素查表",
+      "problem": "Proto 拆 6 块分配、元方法每次查哈希、栈帧单字受限",
+      "breakthrough": "首创扁平闭包与 Open/Closed 双态上值模型",
+      "new_pain": "高频闭合分配与缺失元方法查找拖累解释器热路径",
+      "tone": "amber"
+    },
+    {
+      "era": "LuaJIT 2.0/2.1",
+      "title": "单块共置与位图负缓存",
+      "problem": "热路径多次指针解引用破坏 CPU 缓存行局部性",
+      "breakthrough": "GCproto 单块连续布局、nomm 6 位负缓存、480 B 轻协程",
+      "new_pain": "动态改表清零 nomm、逃逸上值需写屏障与 JIT 守卫",
+      "tone": "blue"
+    },
+    {
+      "era": "GC64 / LJ_FR2",
+      "title": "47 位寻址与双槽帧头",
+      "problem": "64 位 PC 与 GCRef 塞不进单 8 B 栈帧槽位",
+      "breakthrough": "双槽帧头、LJ_STACK_EXTRA 扩至 8 槽、OpenResty 加 exdata",
+      "new_pain": "pcall 元方法与深栈溢出触发越界与 jit_base 重定位边界",
+      "tone": "purple"
+    },
+    {
+      "era": "2023–2026 加固",
+      "title": "别名守卫与栈溢出重铸",
+      "problem": "#1085 UREFO 漏屏障、#1048 穿栈、#1152/CVE-2024-25178",
+      "breakthrough": "IGC/PGC 升级、pcall 栈检、41 槽 ERREX、#1435 字节比较修补",
+      "new_pain": "单 Worker 万级并发下仍须管住闭包逃逸与栈扩缩震荡",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "对象尺寸（GC64）",
+      "text": "GCproto 104 B（热 64 B） · GCupval 48 B · GCfuncL 40+8n B · lua_State 96/112 B",
+      "tone": "blue"
+    },
+    {
+      "title": "生产红线",
+      "text": "单原型建 3 个闭包破单态特化；写共享元表清零 nomm；改 basemt 全量清 MCode",
+      "tone": "red"
+    }
+  ],
+  "note": "数据口径：LuaJIT b82d612fe6 与 openresty/luajit2 v2.1-20261117 源码及 calc/04.py"
+}

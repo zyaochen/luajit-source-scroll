@@ -1,0 +1,57 @@
+{
+  "type": "state_machine",
+  "title": "GCupval 在栈槽直指与堆内闭合逃逸之间单向迁移",
+  "subtitle": "Open 态挂双链受栈重定位管理，Closed 态拷贝进 uv->tv 后永不回退",
+  "badge": "src/lj_func.c",
+  "width": 1220,
+  "row_height": 155,
+  "states": [
+    {
+      "id": "alloc",
+      "label": "func_finduv 创建",
+      "sub": "newwhite · 48 B (GC64)",
+      "row": 0,
+      "col": 0,
+      "tone": "slate"
+    },
+    {
+      "id": "open",
+      "label": "Open 开放态",
+      "sub": "closed=0 · v 指向栈槽",
+      "row": 0,
+      "col": 1,
+      "tone": "blue"
+    },
+    {
+      "id": "closed",
+      "label": "Closed 闭合态",
+      "sub": "closed=1 · v == &uv->tv",
+      "row": 0,
+      "col": 2,
+      "tone": "green"
+    },
+    {
+      "id": "dead",
+      "label": "回收释放",
+      "sub": "lj_func_freeuv",
+      "row": 1,
+      "col": 1,
+      "tone": "red"
+    }
+  ],
+  "transitions": [
+    {"from": "alloc", "to": "open", "label": "插入 L->openupval 降序链 + g->uvhead 双链", "tone": "blue"},
+    {"from": "open", "to": "open", "label": "同槽复用(伪复活翻白) / resizestack v+=delta", "tone": "teal", "curve": -45},
+    {"from": "open", "to": "closed", "label": "lj_func_closeuv 退出作用域/协程销毁", "tone": "green"},
+    {"from": "open", "to": "dead", "label": "闭合时已 isdead 直接 unlinkuv 释放", "tone": "red", "dashed": true},
+    {"from": "closed", "to": "dead", "label": "挂入 g->gc.root 随常规三色清扫回收", "tone": "red", "dashed": true}
+  ],
+  "guards_title": "GCupval 核心不变量（lj_func.c / lj_gc.c）",
+  "guards": [
+    "L->openupval 严格按栈槽地址降序排列，lj_func_closeuv(L, level) 只需从表头线性弹出 >= level 节点",
+    "Open 态永不染黑（!isblack），GC 在原子阶段遍历全局 g->uvhead 双向链表统一标记灰上值指向的栈值",
+    "lj_gc_closeuv 拷贝值入 uv->tv 并移入 g->gc.root；若此时为灰色且处于标记期，须转黑并触发前向写屏障",
+    "一旦 closed=1 永不逆回 Open 态，因此常量闭包上的 IR_UREFC 可安全省略运行时闭合守卫"
+  ],
+  "note": "源码位置：src/lj_func.c:37-107、src/lj_gc.c:116-125 & 835-855"
+}

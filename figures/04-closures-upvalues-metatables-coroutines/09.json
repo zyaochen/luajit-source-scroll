@@ -1,0 +1,27 @@
+{
+  "type": "spacetime",
+  "title": "协程栈扩容重定位须同步修正栈指针、上值链与 jit_base",
+  "subtitle": "resizestack 翻倍扩容（48 → 105 → 219 → 447 → 903 → 1815 槽）与 #1152/#1435 防护点",
+  "badge": "src/lj_state.c",
+  "width": 1240,
+  "lane_height": 100,
+  "nodes": [
+    {"id": "call", "label": "函数头 / 栈检查", "role": "BC_IFUNCF / checkstack", "tone": "blue"},
+    {"id": "grow", "label": "lj_state_growstack", "role": "翻倍与溢出分流", "tone": "purple"},
+    {"id": "resize", "label": "resizestack", "role": "realloc + delta 修补", "tone": "teal"},
+    {"id": "ptrs", "label": "指针族与上值链", "role": "base/top/openupval/jit_base", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "call", "to": "grow", "t1": 0.08, "t2": 0.22, "label": "top + need >= maxstack 触发扩容", "tone": "blue"},
+    {"from": "grow", "to": "resize", "t1": 0.28, "t2": 0.42, "label": "n < 65500 取 max(2*stacksize, n)；否则走 ERREX 41 槽", "tone": "purple"},
+    {"from": "resize", "to": "ptrs", "t1": 0.48, "t2": 0.66, "label": "计算 delta = st - oldst，平移 base/top 并扫 openupval", "tone": "teal"},
+    {"from": "resize", "to": "ptrs", "t1": 0.70, "t2": 0.84, "label": "校验 jit_base - oldst < oldsize*8 后同步加 delta", "tone": "green"},
+    {"from": "ptrs", "to": "call", "t1": 0.88, "t2": 0.96, "label": "返回安全新栈；GC 周期 < 25% 占用时再逐轮折半缩容", "tone": "blue", "dashed": true}
+  ],
+  "events": [
+    {"node": "grow", "t": 0.30, "label": "#1152 越界帧改插 dummy 线程帧", "tone": "red", "kind": "crash", "pos": "above"},
+    {"node": "resize", "t": 0.56, "label": "清零旧尾至 realsize 新槽", "tone": "teal", "kind": "commit", "pos": "below"},
+    {"node": "ptrs", "t": 0.78, "label": "#1435 前漏乘 8 丢 87.5% 区间", "tone": "red", "kind": "crash", "pos": "above"}
+  ],
+  "note": "源码位置：src/lj_state.c:63-153、LuaJIT#1152（CVE-2024-25178）与 commit 233ad24035（2026-02）"
+}

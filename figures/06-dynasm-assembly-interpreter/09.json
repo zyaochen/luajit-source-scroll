@@ -1,0 +1,34 @@
+{
+  "type": "matrix_diff",
+  "title": "三类解释器线上事故对照：链接器、硬件CFI与寄存器错检",
+  "subtitle": "真实公开事故分别击中 buildvm 静态偏移、DISPATCH 间接跳转与手写汇编 Fast Function 三条红线",
+  "badge": "事故对照",
+  "width": 1240,
+  "name_col_width": 176,
+  "name_col_title": "公开事故",
+  "columns": ["影响范围与年份", "直接症状", "击中的汇编解释器契约", "上游修复与防线"],
+  "rows": [
+    {
+      "name": "Xcode 16 ICF 去重",
+      "subtitle": "LuaJIT#1266 / #1275",
+      "badge": "偏移撕裂",
+      "tone": "red",
+      "cells": ["Homebrew / Neovim / Surge XT (2024)", "macOS 静态链接优化版立崩 SIGSEGV 或死循环", "lj_vm.o 单体偏移表与跨标签贯通被 ICF 合并改写", "删 Mach-O .subsections_via_symbols；旧版加 -Wl,-no_deduplicate"]
+    },
+    {
+      "name": "CET IBT / ARM64 BTI",
+      "subtitle": "LuaJIT#1391 / #1400 / #1415",
+      "badge": "硬件拦截",
+      "tone": "amber",
+      "cells": ["OpenBSD 7.4+ x64 与 ARM64 宿主 (2025)", "直接线程化间接跳转触发硬件 SIGILL 崩溃", "jmp [DISPATCH+OP*8] 与 lj_vm_IITERN / vm_tobit_fb 缺着陆点", "新增 LUAJIT_ENABLE_CET_BR 注入 endbr64 / bti j 与 ELF 属性注记"]
+    },
+    {
+      "name": "ARM64 getmetatable",
+      "subtitle": "LuaJIT#1531",
+      "badge": "潜伏十一年",
+      "tone": "purple",
+      "cells": ["全量 ARM64 平台 (2015–2026)", "清空 __metatable 后返回 nil，JIT 热循环 SIGSEGV", "vm_arm64.dasc 手写汇编误检键寄存器 TMP0 而非值 CARG1", "改为 cmp_nil CARG1；跨架构双跑测试覆写 __metatable 边界"]
+    }
+  ],
+  "note": "来源：LuaJIT/LuaJIT Issues #1266、#1275、#1391、#1400、#1415、#1531（均经 GitHub 一手记录核验）。"
+}

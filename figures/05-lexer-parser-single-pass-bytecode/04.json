@@ -1,0 +1,59 @@
+{
+  "type": "log_tape",
+  "title": "栈帧槽位与GCproto连续布局：250槽与双方向常量池",
+  "subtitle": "上层为编译期 FuncState 寄存器分配区，下层为 fs_finish 单次分配的 GCproto 内存块（算例 1008 B）",
+  "badge": "内存剖面",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "面板 A · FuncState 虚拟寄存器槽位预算（LJ_MAX_SLOTS = 250）",
+      "replicas": [
+        {
+          "label": "栈帧槽位",
+          "role": "0..249",
+          "tone": "blue",
+          "entries": [
+            {"idx": "0..P-1", "term": "参数", "cmd": "numparams 形参", "state": "committed"},
+            {"idx": "P..nact-1", "term": "局部", "cmd": "活跃局部变量(<=200)", "state": "committed"},
+            {"idx": "nact..free-1", "term": "临时", "cmd": "表达式临时与调用帧", "state": "normal"},
+            {"idx": "free..249", "term": "余量", "cmd": "LJ_MAX_SLOTS 警戒线", "state": "ghost"},
+            {"idx": "250+", "term": "溢界", "cmd": "LJ_ERR_XSLOTS 拒编", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "辅助索引",
+          "role": "静态数组 640 B",
+          "tone": "teal",
+          "entries": [
+            {"idx": "varmap[200]", "term": "400 B", "cmd": "槽位 -> vstack 索引", "state": "committed"},
+            {"idx": "uvmap[60]", "term": "120 B", "cmd": "upval -> vstack 索引", "state": "committed"},
+            {"idx": "uvtmp[60]", "term": "120 B", "cmd": "双阶段 upval 待修正", "state": "normal"},
+            {"idx": "vhash[32]", "term": "64 B", "cmd": "sid&31 哈希桶(均6.25)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "硬上限：LJ_MAX_LOCVAR=200、LJ_MAX_UPVAL=60(可改至127)、LJ_MAX_SLOTS=250，留 50 槽给表达式与 LJ_FR2 双槽帧。"
+    },
+    {
+      "label": "面板 B · GCproto 单次连续内存分配（GC64 算例：120 指令/16 kgc/8 kn/4 uv/80 行 = 1008 B）",
+      "replicas": [
+        {
+          "label": "GCproto",
+          "role": "单块分配",
+          "tone": "green",
+          "entries": [
+            {"idx": "+0..103", "term": "104 B", "cmd": "GCproto 头部", "state": "committed"},
+            {"idx": "+104..587", "term": "484 B", "cmd": "BCIns[121](含头)", "state": "committed"},
+            {"idx": "+588..591", "term": "4 B", "cmd": "8B对齐填零缝隙", "state": "ghost"},
+            {"idx": "+592..719", "term": "128 B", "cmd": "GCRef[16] <- pt->k", "state": "normal"},
+            {"idx": "+720..783", "term": "64 B", "cmd": "pt->k -> TValue[8]", "state": "committed"},
+            {"idx": "+784..791", "term": "8 B", "cmd": "uint16 uv[4]", "state": "normal"},
+            {"idx": "+792..1007", "term": "216 B", "cmd": "lineinfo120+var96", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "pt->k 指向常量区中点：负索引 ~kidx 读 GCRef（字符串/表/子原型/cdata），正索引 kidx 读数值 TValue。"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_def.h、src/lj_obj.h、src/lj_parse.c:1719-1743 与 calc/05.py（非 GC64 同算例为 904 B，GC64 增 +11.50%）。"
+}

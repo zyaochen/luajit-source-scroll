@@ -1,0 +1,34 @@
+{
+  "type": "quorum_ring",
+  "title": "四类解析与加载故障边界：契约失配的传导地图",
+  "subtitle": "三起真实公开事故与一起 215 规则示意场景分别击穿寄存器单调性、FR2 头校验、模板表哨兵与四道硬上限",
+  "badge": "故障边界图",
+  "width": 1240,
+  "body_height": 420,
+  "mode": "quorum",
+  "center_label": "单趟编译与 .ljbc 契约",
+  "center_sub": "零 AST · 32 位定长 · 零校验加载",
+  "nodes": [
+    {"id": "tarantool", "label": "Tarantool #6227", "tag": "2021 · 寄存器跳号", "angle": 215, "tone": "red", "icon": "crash"},
+    {"id": "defold", "label": "Defold #725/#993", "tag": "2021–24 · FR2 割裂", "angle": 325, "tone": "amber", "icon": "clock"},
+    {"id": "neovim", "label": "Neovim #1348", "tag": "2025 · TDUP 槽 0 污染", "angle": 35, "tone": "red", "icon": "crash"},
+    {"id": "router", "label": "示意 · 215 规则", "tag": "200/60/250/32767", "angle": 145, "tone": "purple", "icon": "bolt"},
+    {"id": "fix_parse", "label": "顺序分槽与表聚合", "tag": "2f3f0788 / 42 槽", "angle": 180, "r_scale": 0.85, "tone": "green", "icon": "crown"},
+    {"id": "fix_bc", "label": "-bW/-bX 与 t!=NULL", "tag": "538a8213 / -bd", "angle": 0, "r_scale": 0.85, "tone": "green", "icon": "crown"}
+  ],
+  "groups": [
+    {"label": "解析器发射层故障（lj_parse.c）", "members": ["tarantool", "router"], "tone": "purple"},
+    {"label": "字节码序列化层故障（lj_bcread/bcwrite）", "members": ["defold", "neovim"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "tarantool", "to": "fix_parse", "label": "先 e1 后 e2 保递增", "tone": "green"},
+    {"from": "router", "to": "fix_parse", "label": "槽位 251->42 (-83.27%)", "tone": "green"},
+    {"from": "defold", "to": "fix_bc", "label": "LexState.fr2 双发", "tone": "green"},
+    {"from": "neovim", "to": "fix_bc", "label": "仅哈希段复原哨兵", "tone": "green"}
+  ],
+  "side_notes": [
+    {"title": "共性根因", "text": "单趟发射把原本留在语义分析或校验器的不变量前移为字节级隐式契约：一旦解析与加载两侧假设错位，故障直通运行期崩溃。", "tone": "blue"},
+    {"title": "工程防线", "text": "CI 打开 LUA_USE_ASSERT 抓寄存器跳号；预编译显式声明 -bW/-bX/-d；外部代码一律 load(src, name, 't')。", "tone": "teal"}
+  ],
+  "note": "来源：tarantool#6227、LuaJIT#725/#993/#1348、neovim#32855 与 calc/05.py。"
+}

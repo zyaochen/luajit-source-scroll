@@ -1,0 +1,64 @@
+{
+  "type": "log_tape",
+  "title": "32位BCIns编码剖面：字节对齐双格式对比Lua5.1",
+  "subtitle": "LuaJIT 放弃 9 位 RK 编码换取全字节边界访问，在 x86-64 与 ARM64 汇编解释器中消除移位掩码",
+  "badge": "位域对照",
+  "width": 1300,
+  "panels": [
+    {
+      "label": "面板 A · LuaJIT 2.1 32 位定长指令（104 条：ABC 36 条 / AD 68 条，主机字节序，LSB 在右）",
+      "replicas": [
+        {
+          "label": "Format ABC",
+          "role": "36 条 (34.62%)",
+          "tone": "blue",
+          "entries": [
+            {"idx": "31..24", "term": "8b", "cmd": "B 源1(0..255)", "state": "committed"},
+            {"idx": "23..16", "term": "8b", "cmd": "C 源2/常量", "state": "committed"},
+            {"idx": "15..8", "term": "8b", "cmd": "A 目标/基槽", "state": "normal"},
+            {"idx": "7..0", "term": "8b", "cmd": "OP (0..103)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Format AD",
+          "role": "68 条 (65.38%)",
+          "tone": "green",
+          "entries": [
+            {"idx": "31..16", "term": "16b", "cmd": "D(0..65535)/J+0x8000", "state": "committed"},
+            {"idx": "15..8", "term": "8b", "cmd": "A 目标/基槽", "state": "normal"},
+            {"idx": "7..0", "term": "8b", "cmd": "OP (0..103)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "解码零跨字节拼装：setbc_op/a/c/b 直接按字节偏移读写，D 直接 uint16_t 读写；跳转范围 [-32768, +32767]。"
+    },
+    {
+      "label": "面板 B · 标准 Lua 5.1 32 位定长指令（38 条：iABC / iABx / iAsBx，跨字节位域）",
+      "replicas": [
+        {
+          "label": "Lua 5.1 iABC",
+          "role": "RK(x) 9 位",
+          "tone": "amber",
+          "entries": [
+            {"idx": "31..23", "term": "9b", "cmd": "B (bit8=RK)", "state": "normal"},
+            {"idx": "22..14", "term": "9b", "cmd": "C (bit8=RK)", "state": "normal"},
+            {"idx": "13..6", "term": "8b", "cmd": "A (0..255)", "state": "normal"},
+            {"idx": "5..0", "term": "6b", "cmd": "OP (0..37)", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "Lua 5.1 iABx",
+          "role": "18 位大常量",
+          "tone": "slate",
+          "entries": [
+            {"idx": "31..14", "term": "18b", "cmd": "Bx/sBx+131071", "state": "normal"},
+            {"idx": "13..6", "term": "8b", "cmd": "A (0..255)", "state": "normal"},
+            {"idx": "5..0", "term": "6b", "cmd": "OP (上限64)", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "Lua 5.1 每条算术指令需额外判 bit8 是否为常量；LuaJIT 靠 8 位 OP 拆出 ADDVN/ADDNV/ADDVV，省去运行期分支。"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_bc.h:12-58、Lua 5.1 lopcodes.h 与 calc/05.py。"
+}

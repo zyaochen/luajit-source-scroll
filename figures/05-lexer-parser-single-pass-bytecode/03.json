@@ -1,0 +1,33 @@
+{
+  "type": "state_machine",
+  "title": "ExpDesc状态迁移：延迟发射消除冗余MOV指令",
+  "subtitle": "表达式先停留在抽象描述符，直到上下文确知目标槽位或跳转列表才发射具体指令",
+  "badge": "描述符状态机",
+  "width": 1280,
+  "row_height": 155,
+  "states": [
+    {"id": "vk", "label": "常量态 VK*", "sub": "NIL / BOOL / STR / NUM", "row": 0, "col": 0, "tone": "teal"},
+    {"id": "vref", "label": "延迟引用态", "sub": "LOCAL / UPVAL / GLOBAL / IDX", "row": 0, "col": 1, "tone": "blue"},
+    {"id": "vreloc", "label": "待定目标 VRELOCABLE", "sub": "已发指令，等待改写 A 槽", "row": 0, "col": 2, "tone": "amber"},
+    {"id": "vjmp", "label": "条件跳转态 VJMP", "sub": "挂接 t / f 待回填链", "row": 1, "col": 0, "tone": "purple"},
+    {"id": "vnon", "label": "已落槽 VNONRELOC", "sub": "值已驻留固定槽 info", "row": 1, "col": 1, "tone": "green"},
+    {"id": "vcall", "label": "多返回态 VCALL", "sub": "CALL / CALLNAV 待定 B", "row": 1, "col": 2, "tone": "slate"}
+  ],
+  "transitions": [
+    {"from": "vk", "to": "vnon", "label": "KPRI / KSHORT / KNUM", "tone": "teal"},
+    {"from": "vref", "to": "vreloc", "label": "expr_discharge 发指令", "tone": "blue"},
+    {"from": "vref", "to": "vnon", "label": "VLOCAL 零指令直转", "tone": "green"},
+    {"from": "vreloc", "to": "vnon", "label": "setbc_a 原地定槽", "tone": "amber"},
+    {"from": "vcall", "to": "vnon", "label": "assign_adjust 填 B", "tone": "slate"},
+    {"from": "vjmp", "to": "vnon", "label": "jmp_patchval 补布尔", "tone": "purple"},
+    {"from": "vk", "to": "vjmp", "label": "bcemit_comp", "tone": "purple", "dashed": true}
+  ],
+  "guards_title": "单趟延迟发射不变量（lj_parse.c）",
+  "guards": [
+    "VRELOCABLE 改写已发射指令的 A 槽位，避免先写临时槽再发 BC_MOV 搬运",
+    "算术常量折叠 foldarith 跳过 NaN 与 -0.0，确保常量池不含非规范值",
+    "逻辑与/或通过 t/f 偏移链表就地串联在未定址 BC_JMP 的 D 字段内，无需额外堆链表",
+    "每条语句解析完毕强制校验 framesize >= freereg >= nactvar 并归还临时寄存器"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_parse.c:34-69, 469-645, 804-822, 3092-3095。"
+}

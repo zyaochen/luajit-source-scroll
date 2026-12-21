@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "title": "lua_State 协程栈与全局状态共享原型但隔离调用帧与上值",
+  "subtitle": "单 Worker 万级并发基石：每协程初始仅 480 B（OpenResty 加 exdata 后 496 B）",
+  "badge": "src/lj_state.c",
+  "width": 1240,
+  "body_height": 420,
+  "mode": "quorum",
+  "nodes": [
+    {"id": "g", "label": "global_State", "tag": "744 B 全局锚点", "x": 0.50, "y": 0.50, "tone": "blue", "icon": "crown"},
+    {"id": "proto", "label": "GCproto 池", "tag": "只读共享字节码", "x": 0.20, "y": 0.20, "tone": "teal"},
+    {"id": "root", "label": "gcroot / basemt", "tag": "39 槽根与元表", "x": 0.80, "y": 0.20, "tone": "purple"},
+    {"id": "co1", "label": "协程 L1 (480 B)", "tag": "stack 48 槽 + openupval", "x": 0.20, "y": 0.80, "tone": "green", "icon": "server"},
+    {"id": "co2", "label": "协程 L2 (496 B)", "tag": "OpenResty +exdata/2", "x": 0.50, "y": 0.86, "tone": "green", "icon": "server"},
+    {"id": "co3", "label": "主线程 mainth", "tag": "LJ_GC_FIXED 不回收", "x": 0.80, "y": 0.80, "tone": "amber", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "VM 全局共享区（单 Worker 一份）", "members": ["g", "proto", "root"], "tone": "blue"},
+    {"label": "每请求隔离协程栈（10,000 协程约 4.73 MiB）", "members": ["co1", "co2", "co3"], "tone": "green"}
+  ],
+  "edges": [
+    {"from": "co1", "to": "g", "label": "glref", "tone": "blue"},
+    {"from": "co2", "to": "g", "label": "glref / uvhead", "tone": "blue"},
+    {"from": "co3", "to": "g", "label": "mainthref", "tone": "amber"},
+    {"from": "co1", "to": "proto", "label": "共享执行", "tone": "teal", "dashed": true},
+    {"from": "g", "to": "root", "label": "MMNAME+BASEMT", "tone": "purple"}
+  ],
+  "side_notes": [
+    {"title": "双槽帧头 LJ_FR2", "text": "base-2 存 func，base-1 存 PC/delta/ft；cframe 挂原生 C 栈链表", "tone": "blue"},
+    {"title": "OpenResty 扩展", "text": "lua_State 末尾追加 exdata/exdata2，零开销绑定 ngx_http_request_t", "tone": "green"}
+  ],
+  "note": "尺寸经 cc 实测 LuaJIT b82d612fe6 与 openresty/luajit2 v2.1-20261117"
+}

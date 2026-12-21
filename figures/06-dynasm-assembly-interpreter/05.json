@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "GG_State内存剖面：6384B将热状态锁进单基址偏移",
+  "subtitle": "x86-64（LJ_GC64=1）一次分配打包主线程、全局态、JIT态、热度表与双跳表，占 32 KiB L1d 不足 20%",
+  "badge": "内存剖面",
+  "width": 1220,
+  "panels": [
+    {
+      "label": "(a) GG_State 六段连续内存布局（x86-64 总计 6,384 B = 99.75 条缓存行，ARM64 为 6,376 B）",
+      "replicas": [
+        {
+          "label": "前半段 · 负偏移",
+          "role": "DISPATCH 前 4,096 B",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "L (96 B)", "state": "committed"},
+            {"idx": 2, "term": 96, "cmd": "g (744 B)", "state": "committed"},
+            {"idx": 3, "term": 840, "cmd": "J (3,128 B)", "state": "committed"},
+            {"idx": 4, "term": 3968, "cmd": "hot[64] 128B", "state": "committed"}
+          ]
+        },
+        {
+          "label": "后半段 · 正偏移",
+          "role": "DISPATCH 起 2,288 B",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 4096, "cmd": "DDISP 161×8", "state": "committed"},
+            {"idx": 2, "term": 5384, "cmd": "SDISP 96×8", "state": "committed"},
+            {"idx": 3, "term": 6152, "cmd": "bcff 57×4 B", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "GG_DISP2HOT = -128 恰好踩在 x86-64 有符号 8 位位移（-128..+127）下界，每处 hotloop 编码省 3 字节"
+    },
+    {
+      "label": "(b) DISPATCH（r14/rbx）与 GLREG（x22）单条指令寻址偏移速查",
+      "replicas": [
+        {
+          "label": "x86-64 锚点",
+          "role": "以 dispatch[0] 为零",
+          "icon": "bolt",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": -4000, "cmd": "DISP2G", "state": "committed"},
+            {"idx": 2, "term": -3256, "cmd": "DISP2J", "state": "committed"},
+            {"idx": 3, "term": -128, "cmd": "DISP2HOT", "state": "committed"},
+            {"idx": 4, "term": 1288, "cmd": "DISP2STATIC", "state": "committed"}
+          ]
+        },
+        {
+          "label": "ARM64 锚点",
+          "role": "以 g 为零 (+3992)",
+          "icon": "clock",
+          "tone": "purple",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "GL -> g", "state": "committed"},
+            {"idx": 2, "term": 744, "cmd": "GG_G2J", "state": "committed"},
+            {"idx": 3, "term": 3864, "cmd": "GL -> hot", "state": "committed"},
+            {"idx": 4, "term": 3992, "cmd": "GG_G2DISP", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "ARM64 上 GG_G2DISP = 3,992 B（499×8），落入 ldr 无符号 12 位缩放立即数上限 32,760 B，单指令加载跳表项"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_dispatch.h:83-125、LP64 编译器实测及 calc/06.py。"
+}

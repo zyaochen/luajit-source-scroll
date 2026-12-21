@@ -2,7 +2,7 @@
 # Local preview: pip install -r docs-site/requirements.txt && mkdocs serve
 site_name: LuaJIT 源码长卷
 site_url: https://zyaochen.github.io/luajit-source-scroll/
-site_description: 从 Eterm 到 BeamAsm JIT、软实时调度、每进程 GC 与分布网的 Erlang/OTP 29.2 手绘源码演进长卷
+site_description: 从 NaN 装箱与 DynASM 汇编解释器到 Trace JIT、FFI 与 OpenResty 网关运行时的 LuaJIT 2.1 手绘源码演进长卷
 repo_url: https://github.com/zyaochen/luajit-source-scroll
 repo_name: zyaochen/luajit-source-scroll
 edit_uri: blob/main/book/
@@ -76,14 +76,14 @@ extra:
   katex: true
   repo_prefix: "book"
   # One entry per stage in book.json, in reading order: "stage: section title in the nav".
-  # The README.md (ERL-00) is a top-level index; hooks.py keeps it outside the stage list.
+  # The README.md (LJT-00) is a top-level index; hooks.py keeps it outside the stage list.
   nav_stages:
-    值、进程与邮箱: 值、进程与邮箱 · Eterm、Binary、Map、PCB 与优先消息
-    编译与 BeamAsm JIT: 编译与 BeamAsm JIT · Core/SSA、BEAM ISA 与原生 JIT
-    调度、抢占与外部边界: 调度、抢占与外部边界 · 4000 归约、Dirty NIF 与时间轮
-    并发存储与内存回收: 并发存储与内存回收 · 每进程 GC、erts_alloc、ETS 与 persistent_term
-    OTP 容错与热代码演化: OTP 容错与热代码演化 · Link/Monitor、gen_server、监督树与热升级
-    分布式集群与生产诊断: 分布式集群与生产诊断 · Distribution、Mnesia/pg 与 Trace Sessions
+    值表示、容器与内存布局: 值表示、容器与内存布局 · NaN 装箱、GCstr、GCtab 与闭包协程
+    字节码与 DynASM 解释器: 字节码与 DynASM 解释器 · 单趟解析、DynASM 汇编与 Lua/C API
+    Trace JIT 编译与机器码生成: Trace JIT 编译与机器码生成 · 录制、SSA IR、下沉、寄存器分配与 NYI
+    垃圾回收与内存分配器: 垃圾回收与内存分配器 · 增量三色 GC、lj_alloc 与 GC64 内存治理
+    FFI 跨语言与 C 类型系统: FFI 跨语言与 C 类型系统 · C 解析器、CType/CData 与 JIT 内联调用
+    OpenResty 生产运行时与线上诊断: OpenResty 生产运行时与线上诊断 · Worker VM、Cosocket、shdict、FFI 与火焰图
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/zyaochen

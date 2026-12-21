@@ -1,0 +1,52 @@
+{
+  "type": "log_tape",
+  "title": "八位 nomm 负向缓存屏蔽缺失元方法但任意写表即清零",
+  "subtitle": "MM_FAST=5 覆盖 6 个高频元方法（bit 0..5），bit 6..7 空置",
+  "badge": "src/lj_meta.h",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "状态 A：只读元表首次缺失后置位，后续 99,999 次查表零哈希探查（99.999% 命中）",
+      "callout": "lj_meta_fast 仅做 (mt->nomm & (1u<<mm)) 单条位与即可直接跳过 lj_tab_getstr",
+      "replicas": [
+        {
+          "label": "mt->nomm 位图",
+          "role": "不可变元表",
+          "tone": "green",
+          "commit_idx": 6,
+          "entries": [
+            {"idx": 0, "term": "bit 0", "cmd": "__index\n=1 确认缺失", "state": "committed"},
+            {"idx": 1, "term": "bit 1", "cmd": "__newindex\n=1 确认缺失", "state": "committed"},
+            {"idx": 2, "term": "bit 2", "cmd": "__gc\n=1 确认缺失", "state": "committed"},
+            {"idx": 3, "term": "bit 3", "cmd": "__mode\n=0 已存在", "state": "normal"},
+            {"idx": 4, "term": "bit 4", "cmd": "__eq\n=1 确认缺失", "state": "committed"},
+            {"idx": 5, "term": "bit 5", "cmd": "__len\n=1 确认缺失", "state": "committed"},
+            {"idx": 6, "term": "bit 6..7", "cmd": "保留空位\nMM_FAST=5", "state": "ghost"}
+          ]
+        }
+      ]
+    },
+    {
+      "label": "状态 B：对元表执行任意字段写入（如 mt.ts = now），解释器与 lj_meta_tset 全位清零",
+      "callout": "t->nomm = 0 让所有 6 个快速元方法负缓存同时作废，高 QPS 网关平添 120,000 次/秒哈希查找",
+      "replicas": [
+        {
+          "label": "mt->nomm 位图",
+          "role": "写入污染后",
+          "tone": "red",
+          "commit_idx": 0,
+          "entries": [
+            {"idx": 0, "term": "bit 0", "cmd": "__index\n=0 被清空", "state": "conflict"},
+            {"idx": 1, "term": "bit 1", "cmd": "__newindex\n=0 被清空", "state": "conflict"},
+            {"idx": 2, "term": "bit 2", "cmd": "__gc\n=0 被清空", "state": "conflict"},
+            {"idx": 3, "term": "bit 3", "cmd": "__mode\n=0 需重查", "state": "conflict"},
+            {"idx": 4, "term": "bit 4", "cmd": "__eq\n=0 被清空", "state": "conflict"},
+            {"idx": 5, "term": "bit 5", "cmd": "__len\n=0 被清空", "state": "conflict"},
+            {"idx": 6, "term": "bit 6..7", "cmd": "JIT nommstr\n仅过滤常量键", "state": "ghost"}
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "源码位置：src/lj_obj.h:557-573、src/lj_meta.c:52-61 & 176-180、src/lj_record.c:1515-1529"
+}

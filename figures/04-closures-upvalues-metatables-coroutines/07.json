@@ -1,0 +1,27 @@
+{
+  "type": "spacetime",
+  "title": "元方法调用借 LJ_STACK_EXTRA 预留槽绕开重分配悬垂指针",
+  "subtitle": "mmcall 先在 maxstack 外安全区铺设 Continuation 帧，再由函数头执行栈扩容检查",
+  "badge": "src/lj_meta.c",
+  "width": 1240,
+  "lane_height": 100,
+  "nodes": [
+    {"id": "vm", "label": "DynASM 解释器", "role": "TGET/TSET 热路径", "tone": "blue"},
+    {"id": "meta", "label": "lj_meta_tget/tset", "role": "C 辅助查找", "tone": "purple"},
+    {"id": "stack", "label": "协程栈 EXTRA 区", "role": "5 + 3*LJ_FR2 = 8 槽", "tone": "teal"},
+    {"id": "mm", "label": "目标元方法", "role": "Lua/C 函数头", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "vm", "to": "meta", "t1": 0.08, "t2": 0.22, "label": "表槽为 nil 且 nomm 未命中，传指针 o/k", "tone": "blue"},
+    {"from": "meta", "to": "stack", "t1": 0.28, "t2": 0.44, "label": "mmcall 写入 cont|PC、mo|delta、arg1、arg2 (免扩容)", "tone": "purple"},
+    {"from": "meta", "to": "vm", "t1": 0.48, "t2": 0.58, "label": "返回 NULL 触发汇编切换至新帧基址", "tone": "blue", "dashed": true},
+    {"from": "vm", "to": "mm", "t1": 0.62, "t2": 0.74, "label": "进入 BC_FUNCF/IFUNCF 校验 maxstack 并按需扩容", "tone": "green"},
+    {"from": "mm", "to": "vm", "t1": 0.80, "t2": 0.94, "label": "返回跳入 lj_cont_ra 写回 RA 或 lj_cont_nop 忽略", "tone": "teal"}
+  ],
+  "events": [
+    {"node": "meta", "t": 0.25, "label": "沿 __index 链最多追 100 跳", "tone": "purple", "kind": "dot", "pos": "above"},
+    {"node": "stack", "t": 0.46, "label": "不 realloc 保住 o/k 有效", "tone": "teal", "kind": "commit", "pos": "below"},
+    {"node": "mm", "t": 0.76, "label": "#1048 前 pcall 无栈检可击穿", "tone": "red", "kind": "crash", "pos": "above"}
+  ],
+  "note": "源码位置：src/lj_meta.c:111-203、src/lj_def.h:71-72、LuaJIT#1048（2023）"
+}

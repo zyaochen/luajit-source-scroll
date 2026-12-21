@@ -1,0 +1,76 @@
+{
+  "type": "decision_tree",
+  "title": "JIT 录制上值访问按不可变性与逃逸状态分走四条路径",
+  "subtitle": "rec_upvalue 在编译期常量折叠、SSA 槽别名直读、开放守卫与闭合写屏障间抉择",
+  "badge": "src/lj_record.c",
+  "width": 1280,
+  "nodes": [
+    {
+      "id": "q1",
+      "kind": "question",
+      "label": "只读且 immutable=1\n且非表/线程/大 cdata?",
+      "detail": "rec_upvalue_constify",
+      "tone": "blue"
+    },
+    {
+      "id": "q2",
+      "kind": "question",
+      "label": "原型闭包计数 < 3?\n(flags < PROTO_CLC_POLY)",
+      "detail": "单态特化门限 0x60",
+      "tone": "purple"
+    },
+    {
+      "id": "r1",
+      "kind": "recommend",
+      "label": "常量折叠零访存",
+      "detail": "发 IR_EQ(fn, kfunc) 后\nlj_record_constify 直出常量",
+      "tone": "green"
+    },
+    {
+      "id": "q3",
+      "kind": "question",
+      "label": "uvp->closed == 0\n(仍处于 Open 开放态)?",
+      "detail": "压缩 dhash 低 8 位进 op2",
+      "tone": "blue"
+    },
+    {
+      "id": "q4",
+      "kind": "question",
+      "label": "uv->v 落在当前协程栈\n且别名活跃 SSA 槽?",
+      "detail": "slot >= 0 检查",
+      "tone": "teal"
+    },
+    {
+      "id": "r2",
+      "kind": "recommend",
+      "label": "IR_UREFO + IR_EQ",
+      "detail": "校验指针等于 BASE+偏移\n直接读写当前 trace SSA 槽",
+      "tone": "green"
+    },
+    {
+      "id": "r3",
+      "kind": "antipattern",
+      "label": "IR_UREFO(IGC/PGC)+UGT",
+      "detail": "写 GC 值或跨别名升级 PGC\n#1085 补开放态守卫防漏屏障",
+      "tone": "amber"
+    },
+    {
+      "id": "r4",
+      "kind": "recommend",
+      "label": "IR_UREFC + IR_OBAR",
+      "detail": "恒定闭包免守卫\n写入 GC 对象必须跟 IR_OBAR",
+      "tone": "blue"
+    }
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "是", "tone": "green"},
+    {"from": "q2", "to": "r1", "label": "是 (<3)", "tone": "green"},
+    {"from": "q2", "to": "q3", "label": "否 (>=3 多态)", "tone": "red"},
+    {"from": "q1", "to": "q3", "label": "否 (可变/大对象/写)", "tone": "amber"},
+    {"from": "q3", "to": "q4", "label": "是 (Open)", "tone": "blue"},
+    {"from": "q3", "to": "r4", "label": "否 (Closed)", "tone": "blue"},
+    {"from": "q4", "to": "r2", "label": "是 (别名)", "tone": "green"},
+    {"from": "q4", "to": "r3", "label": "否 (跨帧/跨协程)", "tone": "amber"}
+  ],
+  "note": "源码位置：src/lj_record.c:1761-1862、src/lj_opt_mem.c:491-511（aa_uref 撞桶率 0.39%）"
+}

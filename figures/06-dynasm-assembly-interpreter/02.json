@@ -1,0 +1,29 @@
+{
+  "type": "spacetime",
+  "title": "构建期流水线：vm.dasc经DynASM编成lj_vm.S与偏移表",
+  "subtitle": "LuaJIT 编译阶段如何用 minilua、dynasm.lua 与 buildvm 一次性产出汇编目标码与四类头文件",
+  "badge": "构建时序",
+  "width": 1200,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "dasc", "label": "vm_*.dasc", "role": "C 与汇编混写源码", "tone": "slate", "icon": "server"},
+    {"id": "dasm", "label": "dynasm.lua", "role": "minilua 预处理", "tone": "amber", "icon": "bolt"},
+    {"id": "bvm", "label": "host/buildvm", "role": "dasm_encode 编码", "tone": "blue", "icon": "crown"},
+    {"id": "out", "label": "链接产物", "role": "lj_vm.S + 头文件", "tone": "green", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "dasm", "t": 1.8, "t2": 3.4, "kind": "gc_pause", "label": "展开宏与actionlist", "pos": "above", "tone": "amber"},
+    {"node": "bvm", "t": 4.8, "t2": 6.8, "kind": "gc_pause", "label": "dasm_link/encode", "pos": "above", "tone": "blue"},
+    {"node": "out", "t": 8.9, "kind": "dot", "label": "uint16偏移<64KiB", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "dasc", "to": "dasm", "t1": 0.6, "t2": 1.6, "label": "vm_x64.dasc / vm_arm64.dasc", "mono": true, "tone": "slate"},
+    {"from": "dasm", "to": "bvm", "t1": 3.6, "t2": 4.6, "label": "host/buildvm_arch.h", "mono": true, "tone": "amber"},
+    {"from": "bvm", "to": "out", "t1": 7.0, "t2": 8.0, "label": "-m elfasm/machasm -> lj_vm.S", "mono": true, "tone": "blue"},
+    {"from": "bvm", "to": "out", "t1": 7.6, "t2": 8.7, "label": "bcdef/ffdef/libdef/recdef", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "bvm", "t": 5.8, "text": "buildvm 扫描 12 份 lib_*.c 的 LJLIB_* 标注，把 104 个字节码与 57 个汇编 FF 统一编进 uint16_t lj_bc_ofs[161]（仅占 322 B）。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/Makefile:666-710、dynasm/dynasm.lua、src/host/buildvm.c 与 src/host/buildvm_lib.c。"
+}

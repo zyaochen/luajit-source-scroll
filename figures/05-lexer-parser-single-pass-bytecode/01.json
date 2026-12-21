@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "字节码四代演进：字节对齐指令与交叉FR2兼容",
+  "subtitle": "从 Lua 4.0 栈机到 Lua 5.1 6-8-9-9 寄存器编码，再到 LuaJIT 2.1 104 指令与交叉编译",
+  "badge": "演进链",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "初代 · Lua 4.0",
+      "title": "基于栈的字节码虚拟机",
+      "problem": "解释器需极简可移植 ANSI C 实现",
+      "breakthrough": "零地址操作数压栈弹栈，编译器实现短小直接",
+      "new_pain": "每条算术操作额外多出大量 PUSH/POP 分发开销",
+      "tone": "slate"
+    },
+    {
+      "era": "转型 · Lua 5.0/5.1",
+      "title": "三地址寄存器机 6-8-9-9",
+      "problem": "栈机分发次数过高，成为解释执行瓶颈",
+      "breakthrough": "无 AST 单趟直出 32 位定长指令，38 条操作码含 RK(x)",
+      "new_pain": "6/9 位跨字节位域解码需移位与掩码，且仅 64 操作码槽",
+      "tone": "amber"
+    },
+    {
+      "era": "重塑 · LuaJIT 2.0/2.1",
+      "title": "全字节对齐 8-8-8-8 与三态循环",
+      "problem": "手写汇编解释器与 Trace JIT 需要零移位解码与入口钩子",
+      "breakthrough": "OP/A/B/C 全 8 位对齐，D 占 16 位，预留 FORL/IFORL/JFORL",
+      "new_pain": "GC64 双槽帧 LJ_FR2 引入 BCDUMP_F_FR2 字节码格式割裂",
+      "tone": "blue"
+    },
+    {
+      "era": "现代 · 2024–2026 v2.1",
+      "title": "104 指令、确定性导出与 -bW/-bX",
+      "problem": "跨架构预编译卡在 FR2，模板表哈希次序导致构建漂移",
+      "breakthrough": "LexState.fr2 交叉发射、-bd 堆排序与 7 条位运算字节码回移",
+      "new_pain": "BCDUMP_F_BITOP 0x10 要求加载端升级，不可信字节码仍不校验",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "ABC 三操作数格式（36 条，34.62%）",
+      "detail": "B:8 | C:8 | A:8 | OP:8，覆盖算术、位运算、表读写与 CALL/ITERC",
+      "tone": "teal"
+    },
+    {
+      "title": "AD 双操作数格式（68 条，65.38%）",
+      "detail": "D:16 | A:8 | OP:8，承载常量索引 0..65535 与 BCBIAS_J 相对跳转",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "设计主轴",
+      "text": "LuaJIT 把解析器、寄存器分配与字节码格式一并压进单趟无 AST 管道，把字节对齐红利与三态改写位留给解释器和 Trace JIT。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：Ierusalimschy 等 (2005) J.UCS、Lua 5.1 lopcodes.h、LuaJIT b82d612fe6 src/lj_bc.h / lj_bcdump.h、LuaJIT#993/#1476 与 calc/05.py。"
+}

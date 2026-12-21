@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "解释器四代演进：从C语言switch到DynASM汇编内核",
+  "subtitle": "为什么 LuaJIT 2.1 关闭 JIT 后纯解释器仍领先 C 编写的字节码循环 2 至 4 倍",
+  "badge": "演进链",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "基线 · Lua 5.1",
+      "title": "巨型 C switch 菱形循环",
+      "problem": "所有字节码共用单入口 switch 分发与嵌套慢路径",
+      "breakthrough": "纯标准 C 实现，天然跨平台且易于维护",
+      "new_pain": "单一间接跳转拖垮 BTB，慢路径拖累全图寄存器分配",
+      "tone": "slate"
+    },
+    {
+      "era": "进阶 · Computed goto",
+      "title": "GCC 标签地址直接线程化",
+      "problem": "switch 单跳转点误预测率高，每次分发需回循环头",
+      "breakthrough": "各指令尾部复制 goto *table[op] 分散分支历史",
+      "new_pain": "编译器尾合并仍会重聚跳转，且跨块无法钉死寄存器",
+      "tone": "amber"
+    },
+    {
+      "era": "破局 · DynASM 内核",
+      "title": "固定寄存器 + 紧邻跳表",
+      "problem": "与 C 编译器博弈寄存器分配与代码布局注定落败",
+      "breakthrough": "vm_*.dasc 钉死 PC/BASE/DISPATCH，GG_State 负偏移直达",
+      "new_pain": "各 CPU 架构需独立维护数千行汇编与 ABI 约束",
+      "tone": "blue"
+    },
+    {
+      "era": "提速 · Fast Function",
+      "title": "57 条汇编内建快路径",
+      "problem": "math.abs 等高频库函数走 C 帧切换同步开销过高",
+      "breakthrough": "GG->bcff 合成字节码直跳汇编，仅慢路径回退 lj_ffh_*",
+      "new_pain": "间接跳转需适配 Intel CET IBT 与 ARM64 BTI/PAC",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "x86-64 / ARM64 乱序路线",
+      "detail": "ins_NEXT 6 指令合并预解码，借硬件乱序窗口隐藏加载延迟",
+      "tone": "teal"
+    },
+    {
+      "title": "ARM32 / PPC / MIPS 顺序路线",
+      "detail": "拆分 ins_next1/2/3 与指令体交错调度，手工填满 load-use 气泡",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "LuaJIT 把构建期复杂度交给 DynASM 与 buildvm，换取运行时零多余跳转、零冗余栈同步与 64 KiB 以内的 L1i 密集汇编内核。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：Lua 5.1 lvm.c、Mike Pall lua-l 2011-02/msg00742、LuaJIT b82d612fe6 src/vm_x64.dasc 与 src/lj_dispatch.h。"
+}

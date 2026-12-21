@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "直接线程化分发：预解码流水隐藏分支与加载延迟",
+  "subtitle": "对照 x86-64/ARM64 合并 ins_NEXT 与 ARM32/PPC 拆分 ins_next1/2/3 如何适配不同 CPU 管线",
+  "badge": "分发流水",
+  "width": 1240,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "步骤 1 · 取指",
+      "title": "提前载入 32 位 BCIns",
+      "problem": "若在跳转目标处才读 PC，加载延迟会直接堵死解码阶段",
+      "breakthrough": "x64 用 mov RCd,[PC] 兼加 PC+=4；ARM64 用后变址 ldr [PC],#4",
+      "new_pain": "PC 必须始终超前当前指令 1 槽（pc[-1] 才是当前指令）",
+      "tone": "blue"
+    },
+    {
+      "era": "步骤 2 · 预解码",
+      "title": "跳转前拆出 OP、RA 与 RD",
+      "problem": "每个字节码入口若各自解码 4 字节字，I-Cache 体积将膨胀",
+      "breakthrough": "分发尾统一抽出 OP/RA/RD，BC_ADDVN 入口直接拿寄存器就用",
+      "new_pain": "ABC 格式仍需在入口加 ins_ABC 补拆 RB 与 RC",
+      "tone": "teal"
+    },
+    {
+      "era": "步骤 3 · 查表跳转",
+      "title": "复制式间接跳转分散 BTB",
+      "problem": "单一共用分发点让 CPU 间接分支预测器几乎每次失误",
+      "breakthrough": "每条字节码尾部各贴一份 jmp [DISPATCH+OP*8] 独立建预测历史",
+      "new_pain": "代码略膨胀，且需在 CET IBT/BTI 下给每个目标补着陆指令",
+      "tone": "green"
+    },
+    {
+      "era": "步骤 4 · 顺序交错",
+      "title": "RISC 拆分 ins_next1/2/3",
+      "problem": "ARM32/PPC/MIPS 顺序管线无法乱序掩盖 3 拍 load-use 气泡",
+      "breakthrough": "在存储结果前提前插入 ins_next1/2，把取指和查表提前到算术期",
+      "new_pain": "手工指令重排提升维护门槛，寄存器读写依赖必须严格核对",
+      "tone": "purple"
+    }
+  ],
+  "branches": [
+    {
+      "title": "复制分发（默认 .if 1）",
+      "detail": "约快 10%–30%（Mike Pall Core2 实测注释），每条处理器自拥 BTB 槽位",
+      "tone": "green"
+    },
+    {
+      "title": "共用分发（.else 备选）",
+      "detail": "省 I-Cache 但全 VM 挤占单个间接跳转点，在 -joff 下明显退化",
+      "tone": "amber"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "实测注释",
+      "text": "vm_x64.dasc:211 明确标注「nope, lodsd is not faster」，6 条简单指令比复杂串指令更利微码并行解码。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/vm_x64.dasc:211-237、src/vm_arm64.dasc:229-254、src/vm_arm.dasc:122-166 与 src/vm_ppc.dasc:400-441。"
+}
