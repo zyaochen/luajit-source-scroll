@@ -1,0 +1,26 @@
+{
+  "type": "state_machine",
+  "title": "下沉分配与存储标记四态流转：从常规IR到冷退物化",
+  "subtitle": "IRIns.prev 16 位槽在优化与汇编阶段就地复用为 r(8b)+s(8b)，以 255/254/253 三枚哨兵驱动全程",
+  "badge": "状态流转",
+  "width": 1160,
+  "row_height": 176,
+  "states": [
+    {"id": "init", "label": "RID_INIT (255)", "sub": "未下沉常规 IR，进入正常寄存器分配", "row": 0, "col": 0, "tone": "slate", "icon": "server"},
+    {"id": "sink", "label": "RID_SINK (254)", "sub": "已下沉分配或存储，s 存 min(delta, 255)", "row": 0, "col": 1, "tone": "blue", "icon": "bolt"},
+    {"id": "sunk", "label": "RID_SUNK (253)", "sub": "已逃逸到某快照，仅保活字段寄存器", "row": 1, "col": 1, "tone": "teal", "icon": "clock"},
+    {"id": "mat", "label": "冷路径现场物化", "sub": "snap_unsink 建真对象或 replay 重放", "row": 1, "col": 0, "tone": "green", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "init", "to": "sink", "label": "sink_sweep_ins 无 IRT_MARK", "tone": "blue", "curve": -20},
+    {"from": "sink", "to": "sunk", "label": "asm_snap_alloc1 被快照引用", "tone": "teal", "curve": 88},
+    {"from": "sunk", "to": "sink", "label": "ASM 重试时 asm_setup_regsp 复位", "tone": "amber", "style": "dashed", "curve": 88},
+    {"from": "sunk", "to": "mat", "label": "Side Exit / Side Trace 触发", "tone": "green", "curve": 20}
+  ],
+  "guards_title": "位编码不变量（lj_target.h 与 lj_asm.c）",
+  "guards": [
+    "RID_NONE = 0x80，253/254/255 最高位均为 1，故 ra_hasreg(r) 恒为 0；s = 0 时 ra_used(ir) 为假",
+    "纯死分配停在 RID_SINK 永不物化；逃逸到快照才晋升 RID_SUNK，jit.dump 统一在守卫列印 } 与 {sink"
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_target.h:21-51、src/lj_opt_sink.c:179-239、src/lj_asm.c:953-984 与 2253-2260。"
+}

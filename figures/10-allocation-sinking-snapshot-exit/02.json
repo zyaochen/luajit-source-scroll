@@ -1,0 +1,29 @@
+{
+  "type": "decision_tree",
+  "title": "分配下沉五关判定：常量键与PHI收敛决定零堆分配",
+  "subtitle": "sink_mark_ins 逆向传播不可沉根，任何一关失守即置 IRT_MARK 回退常规堆分配",
+  "badge": "判定决策",
+  "width": 1240,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "SINK|FWD|DCE|CSE|FOLD 五标志全开，且存在 TNEW/TDUP/CNEW/CNEWI？"},
+    {"id": "r_skip", "kind": "antipattern", "label": "跳过 SINK 遍", "detail": "任意依赖标志关闭或无候选分配指令时直接退出 lj_opt_sink", "tone": "slate"},
+    {"id": "q2", "kind": "question", "label": "是否未逃出末快照（非循环），且未被剩余 Load/ALEN/TBAR/CALLS 读取？"},
+    {"id": "r_esc", "kind": "antipattern", "label": "置 IRT_MARK 禁止下沉", "detail": "非循环末快照、未被 FWD 消掉的读取、动态 VLA 或写屏障皆标记为不可沉根", "tone": "red"},
+    {"id": "q3", "kind": "question", "label": "所有附属存储是否均经常量键/偏移命中分配（sink_checkalloc）？"},
+    {"id": "r_dyn", "kind": "antipattern", "label": "动态键破坏下沉", "detail": "irref_isk(ir->op2) 为假或寻址不属 HREFK/AREF/HREF/NEWREF/FREF/ADD 即标红", "tone": "amber"},
+    {"id": "q4", "kind": "question", "label": "若是循环 PHI 分配，写入值均为 PHI/不变量（work=64）且左右计数相等？"},
+    {"id": "r_phi", "kind": "antipattern", "label": "PHI 迭代重标（sink_remark_phi）", "detail": "左右 opcode 不同、标志位不同或 PHI 值计数不等时成对置 IRT_MARK 直到收敛", "tone": "amber"},
+    {"id": "r_sink", "kind": "recommend", "label": "打标 RID_SINK (254) 实现零堆分配", "detail": "清 IRT_GUARD，附属存储记录 min(delta, 255)，汇编器按 ir_sideeff 彻底跳过", "tone": "green"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "r_skip", "label": "否", "tone": "slate"},
+    {"from": "q1", "to": "q2", "label": "是", "tone": "blue"},
+    {"from": "q2", "to": "r_esc", "label": "已逃逸/未转发", "tone": "red"},
+    {"from": "q2", "to": "q3", "label": "全被 FWD 吸收", "tone": "blue"},
+    {"from": "q3", "to": "r_dyn", "label": "非常量键", "tone": "amber"},
+    {"from": "q3", "to": "q4", "label": "全常量键/偏移", "tone": "blue"},
+    {"from": "q4", "to": "r_phi", "label": "失衡/超 work=64", "tone": "amber"},
+    {"from": "q4", "to": "r_sink", "label": "全部通过", "tone": "green"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_opt_sink.c:22-260（含 commit a01602a826 work=64 与 5087291e7e VLA 保护）。"
+}

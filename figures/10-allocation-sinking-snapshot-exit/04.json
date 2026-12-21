@@ -1,0 +1,72 @@
+{
+  "type": "log_tape",
+  "title": "快照头与32位槽项位段：稀疏增量省掉八成栈状态",
+  "subtitle": "12 B SnapShot 指向连续 4 B SnapEntry 切片，仅记录被改写槽位并借 8 B pcbase 压扁调用链",
+  "badge": "内存剖面",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "(a) SnapShot 头部（12 B 零填充）与单条 SnapEntry（32 位 = 4 B）精确位段分配",
+      "replicas": [
+        {
+          "label": "SnapShot 12 B",
+          "role": "T->snap[snapno]",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "mapofs (32b)", "state": "committed"},
+            {"idx": 2, "term": 32, "cmd": "ref|mcofs (16+16b)", "state": "committed"},
+            {"idx": 3, "term": 64, "cmd": "nslots|topslot", "state": "committed"},
+            {"idx": 4, "term": 80, "cmd": "nent|count", "state": "committed"}
+          ]
+        },
+        {
+          "label": "SnapEntry 4 B",
+          "role": "T->snapmap[ofs+i]",
+          "icon": "bolt",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "ref (16b)", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "5 flags (5b)", "state": "committed"},
+            {"idx": 3, "term": 21, "cmd": "pad (3b)", "state": "committed"},
+            {"idx": 4, "term": 24, "cmd": "slot (8b,0..255)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "5 标志位：SNAP_FRAME(0x1) | SNAP_CONT(0x2) | SNAP_NORESTORE(0x4) | SNAP_SOFTFPNUM(0x8) | SNAP_KEYINDEX(0x10)"
+    },
+    {
+      "label": "(b) GC64（LJ_FR2=1）单张快照在 snapmap[] 中的连续切片：40 快照×24 槽场景从 8,480 B 压至 1,440 B（省 83.02%）",
+      "replicas": [
+        {
+          "label": "稀疏改写槽段",
+          "role": "nent 条（均值 4 槽）",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "slot#2 -> IR0005", "state": "committed"},
+            {"idx": 2, "term": 4, "cmd": "slot#3 -> RID_SUNK", "state": "committed"},
+            {"idx": 3, "term": 8, "cmd": "slot#5 -> KINT 1", "state": "committed"},
+            {"idx": 4, "term": 12, "cmd": "slot#6 -> IR0011", "state": "committed"}
+          ]
+        },
+        {
+          "label": "LJ_FR2 帧尾段",
+          "role": "固定 2 条 = 8 B",
+          "icon": "clock",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 16, "cmd": "baseslot-2|pc_lo", "state": "committed"},
+            {"idx": 2, "term": 20, "cmd": "pc_hi (56b)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "LJ_FR2 下 pcbase = (u64ptr(J->pc) << 8) | (J->baseslot - 2)，baseslot 合法区间 [2, 257]，不再存变长 flinks"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_jit.h:180-226、src/lj_snap.c:63-178 及 calc/10.py。"
+}

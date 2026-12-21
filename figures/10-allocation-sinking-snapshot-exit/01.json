@@ -1,0 +1,54 @@
+{
+  "type": "evolution_chain",
+  "title": "分配下沉与快照恢复打通热路径零分配与冷退按需物化",
+  "subtitle": "动态语言 Guard 侧退令传统逃逸分析失效；LuaJIT 借两趟线性扫把对象推迟到冷路径现场物化",
+  "badge": "优化管道",
+  "width": 1240,
+  "cols": 3,
+  "steps": [
+    {
+      "era": "第 1 步 · 录制与快照",
+      "title": "稀疏 Snapshot 锚定状态",
+      "problem": "热路径不能每步同步 Lua 虚拟栈，否则写内存开销抵消 JIT 收益",
+      "breakthrough": "lj_snap_add 仅增量记录改写槽位，40 快照压至 1,440 B 省掉 83.02%",
+      "new_pain": "临时表与 FFI cdata 仍随 Guard 暴露在快照里，无法被常规 DCE 删掉",
+      "tone": "slate"
+    },
+    {
+      "era": "第 2 步 · 两趟 SINK 扫",
+      "title": "标定 RID_SINK 抹除热分配",
+      "problem": "传统全图逃逸分析要求所有路径均不逃逸，遇动态类型守卫即退化",
+      "breakthrough": "sink_mark_ins + sink_sweep_ins 扫出仅流向快照的分配并清 IRT_GUARD",
+      "new_pain": "下沉对象的字段值仍须在寄存器或溢出槽中跨守卫保活",
+      "tone": "blue"
+    },
+    {
+      "era": "第 3 步 · 汇编与冷退",
+      "title": "RID_SUNK 延迟物化与重放",
+      "problem": "Guard 失配回解释器或起 Side Trace 时，虚拟栈须呈现完整真实对象",
+      "breakthrough": "asm_snap_alloc1 转 RID_SUNK 保活字段，snap_unsink/replay 按需重建",
+      "new_pain": "若冷出口退化为高频路径（>20%），现场物化反而拉高单请求延迟",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "热循环零分配路径（-O+sink）",
+      "detail": "point 类循环从 26.9 s 压至 0.2 s（表）与 10.9 s 压至 0.2 s（FFI），与 GCC 4.4.3 C++ 齐平",
+      "tone": "green"
+    },
+    {
+      "title": "冷侧退与侧迹承接路径",
+      "detail": "未达 hotexit=10 走 snap_unsink 回解释器；达阈值走 lj_snap_replay 三遍重放且支持二次下沉",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心门禁",
+      "text": "lj_opt_sink 仅在 SINK|FWD|DCE|CSE|FOLD 五项全开且存在 TNEW/TDUP/CNEW/CNEWI 时运行，单文件仅 265 行。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_opt_sink.c、src/lj_snap.c、src/lj_asm.c、wiki 2012 基准及 calc/10.py。"
+}

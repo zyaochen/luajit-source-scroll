@@ -1,0 +1,57 @@
+{
+  "type": "matrix_diff",
+  "title": "GC64双槽帧与传统单槽帧快照及重命名策略对比",
+  "subtitle": "LJ_FR2 将帧链下沉到 2 槽栈布局自身，同时用 IR_RENAME + 双重 BloomFilter 兜底逆向寄存器改名",
+  "badge": "机制对照",
+  "width": 1240,
+  "name_col_width": 196,
+  "name_col_title": "机制维度",
+  "columns": ["GC64 双槽帧（LJ_FR2=1）", "传统单槽帧（LJ_FR2=0）", "工程代价与边界"],
+  "rows": [
+    {
+      "name": "快照尾部帧链",
+      "subtitle": "snapshot_framelinks",
+      "badge": "固定 8 B",
+      "tone": "blue",
+      "cells": [
+        "仅写 2 条 SnapEntry 组成 64 位 pcbase = (pc << 8) | (baseslot - 2)",
+        "写 1 条当前 PC 加 framedepth 条 frame_pc/ftsz（连续帧占 2 条）",
+        "40 快照 3 层深度下 FR2 占 1,440 B，FR1 占 1,760 B"
+      ]
+    },
+    {
+      "name": "栈帧槽还原方式",
+      "subtitle": "lj_snap_restore",
+      "badge": "零回填链",
+      "tone": "green",
+      "cells": [
+        "帧链本就存在 64 位 KNUM 槽中，循环结束后直接 L->base += map[nent] & 0xff",
+        "遇 SNAP_FRAME/SNAP_CONT 须倒序弹出 *flinks-- 覆写 ftsz 并挪动 L->base",
+        "FR2 省略帧指针链解析，但要求 slot 1 仅在尾调用时发 NORESTORE"
+      ]
+    },
+    {
+      "name": "死槽剪枝",
+      "subtitle": "purge / shrink",
+      "badge": "到达定值",
+      "tone": "teal",
+      "cells": [
+        "snap_usedef 扫描后续字节码，USE 清最低位、DEF 乘 3，并保护开放上值与子原型",
+        "同样按 maxslot 250 + 栈余量分配 udf 数组，在循环边与尾调用前裁除死槽",
+        "若遇 BC_VARG 或负跳 BC_UCLO 立即保守退回 maxslot 防误删"
+      ]
+    },
+    {
+      "name": "寄存器重命名",
+      "subtitle": "IR_RENAME",
+      "badge": "双过滤器",
+      "tone": "amber",
+      "cells": [
+        "ra_rename 追加 IR_RENAME(ref, snapno)，恢复期靠 snap_renamefilter 负向快筛",
+        "同快照内多 Guard 共享同一 exitno，asm_snap_checkrename 命中双 BloomFilter 即强制溢出",
+        "溢出槽值跨整个快照不变，彻底消除同快照两 Guard 寄存器不一致"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_snap.c:63-441、src/lj_asm.c:723-760 与 1036-1071、calc/10.py。"
+}

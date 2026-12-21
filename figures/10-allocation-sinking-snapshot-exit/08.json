@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "侧迹三遍重放与热修补：下沉对象跨迹零栈移交",
+  "subtitle": "热侧退达 hotexit=10 后，lj_snap_replay 分三遍承接父快照状态，汇编期再以 lj_asm_patchexit 热焊直跳",
+  "badge": "侧迹承接",
+  "width": 1200,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "parent", "label": "Parent Trace", "role": "父 Trace 与快照 #k", "tone": "blue", "icon": "crown"},
+    {"id": "replay", "label": "lj_snap_replay", "role": "三遍重放引擎", "tone": "teal", "icon": "bolt"},
+    {"id": "side_opt", "label": "Side OPT/ASM", "role": "二次 SINK + regspmap", "tone": "green", "icon": "server"},
+    {"id": "patch", "label": "patchexit", "role": "机器码原位修补", "tone": "amber", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "parent", "t": 0.8, "kind": "dot", "label": "count == hotexit(10)", "tone": "amber"},
+    {"node": "replay", "t": 3.4, "kind": "dot", "label": "P1 SLOAD -> P2 PVAL -> P3 重放", "tone": "teal"},
+    {"node": "side_opt", "t": 6.0, "kind": "dot", "label": "补 IR_GCSTEP 与再下沉", "tone": "green"},
+    {"node": "patch", "t": 9.2, "kind": "dot", "label": "count=255 (DONE)", "tone": "blue"}
+  ],
+  "messages": [
+    {"from": "parent", "to": "replay", "t1": 1.1, "t2": 2.4, "label": "传入 T->snap[exitno] 与 RID_SUNK", "tone": "blue"},
+    {"from": "replay", "to": "side_opt", "t1": 4.2, "t2": 5.3, "label": "产出 SNAP #0 + 录后续字节码", "tone": "teal"},
+    {"from": "side_opt", "to": "patch", "t1": 6.5, "t2": 7.6, "label": "lj_snap_regspmap 继承父 RegSP", "mono": true, "tone": "green"},
+    {"from": "patch", "to": "parent", "t1": 8.1, "t2": 8.9, "label": "改写 jcc 目标直跳 Side MCode", "tone": "amber"}
+  ],
+  "callouts": [
+    {"node": "patch", "t": 6.2, "text": "lj_asm_patchexit 刻意跳过 vmstate 更新前的栈检查出口与 lj_gc_step_jit 后的 GC 检查出口，防止饿死 GC。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_snap.c:408-689、src/lj_asm.c:2232-2248、src/lj_asm_x86.h:3127-3164。"
+}

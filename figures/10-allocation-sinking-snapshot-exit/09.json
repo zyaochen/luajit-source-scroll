@@ -1,0 +1,85 @@
+{
+  "type": "matrix_diff",
+  "title": "六档运行模式对比：下沉消除与侧退率决定分配成本",
+  "subtitle": "按 100,000 req/s 网关热路径模型（单请求 160 B 表 + 32 B FFI = 192 B），量化下沉与冷退逃逸率的真实收益边界",
+  "badge": "算例对照",
+  "width": 1240,
+  "name_col_width": 220,
+  "name_col_title": "运行模式（示意算例）",
+  "columns": ["单请求耗时", "堆分配速率", "单核 CPU 占用", "根因与工程含义"],
+  "rows": [
+    {
+      "name": "M1 纯解释器（-joff）",
+      "subtitle": "基准对照",
+      "badge": "32.22x 慢",
+      "tone": "red",
+      "cells": [
+        "1,450.00 ns/req",
+        "19.20 MB/s (18.31 MiB/s)",
+        "14.50%",
+        "每请求分配 192 B 并经字节码分发，触发全额 GC 清扫"
+      ]
+    },
+    {
+      "name": "M2 关下沉（-O-sink）",
+      "subtitle": "仅开常规 JIT",
+      "badge": "6.89x 慢",
+      "tone": "amber",
+      "cells": [
+        "310.00 ns/req",
+        "19.20 MB/s (18.31 MiB/s)",
+        "3.10%",
+        "热路径仍执行 TNEW/CNEW 堆分配，GC 压力与解释器相同"
+      ]
+    },
+    {
+      "name": "M3 动态键破沉",
+      "subtitle": "表破沉 / FFI 已沉",
+      "badge": "部分失效",
+      "tone": "amber",
+      "cells": [
+        "245.00 ns/req",
+        "16.00 MB/s (15.26 MiB/s)",
+        "2.45%",
+        "非常量键触发 sink_checkalloc 拒沉，仅省掉 32 B FFI 块"
+      ]
+    },
+    {
+      "name": "M4 开下沉 + 20% 侧退",
+      "subtitle": "冷退变温",
+      "badge": "3.82x 膨大",
+      "tone": "purple",
+      "cells": [
+        "172.00 ns/req",
+        "3.84 MB/s (3.66 MiB/s)",
+        "1.72%",
+        "高频 unsink 恢复抵消部分下沉收益，须尽早编出 Side Trace"
+      ]
+    },
+    {
+      "name": "M5 开下沉 + 1% 侧退",
+      "subtitle": "生产常态",
+      "badge": "仅增 14%",
+      "tone": "blue",
+      "cells": [
+        "51.35 ns/req",
+        "0.19 MB/s (0.18 MiB/s)",
+        "0.51%",
+        "99% 请求零堆分配，1% 异常支路现场物化几乎无感"
+      ]
+    },
+    {
+      "name": "M6 开下沉 + 0% 逃逸",
+      "subtitle": "理论极值",
+      "badge": "0 B 堆分配",
+      "tone": "green",
+      "cells": [
+        "45.00 ns/req",
+        "0.00 MB/s (0.00 MiB/s)",
+        "0.45%",
+        "全部字段留驻物理寄存器，彻底消除临时表与 cdata GC 税"
+      ]
+    }
+  ],
+  "note": "来源：第 5.4 节示意算例，全部数值由 calc/10.py 按 GC64 结构字节尺寸（GCtab 64 B + 4×Node 96 B + GCcdata 32 B）复算。"
+}

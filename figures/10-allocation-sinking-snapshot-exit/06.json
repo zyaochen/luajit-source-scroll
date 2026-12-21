@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "Guard失配后八步无缝恢复：从出口桩到解释器续跑",
+  "subtitle": "热机器码单条条件跳转进入 Exit Stub，经受保护的 lj_snap_restore 重建虚拟栈与下沉对象后无缝切回解释器",
+  "badge": "侧退时序",
+  "width": 1200,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "mcode", "label": "Trace MCode", "role": "已编译热机器码", "tone": "blue", "icon": "bolt"},
+    {"id": "stub", "label": "Exit Stub / VM", "role": "vm_exit_handler", "tone": "amber", "icon": "server"},
+    {"id": "restore", "label": "Snap Restore", "role": "lj_trace_exit / unsink", "tone": "teal", "icon": "clock"},
+    {"id": "interp", "label": "Interpreter", "role": "vm_exit_interp", "tone": "green", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "mcode", "t": 0.8, "kind": "dot", "label": "Guard 条件失配", "tone": "red"},
+    {"node": "stub", "t": 2.7, "kind": "dot", "label": "压 256/512 B 寄存器", "tone": "amber"},
+    {"node": "restore", "t": 5.3, "kind": "dot", "label": "cpcall + snap_unsink 现场物化", "tone": "teal"},
+    {"node": "interp", "t": 9.3, "kind": "dot", "label": "按 *pc 续跑字节码", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "mcode", "to": "stub", "t1": 1.0, "t2": 2.1, "label": "jcc exitstub(exitno)", "mono": true, "tone": "red"},
+    {"from": "stub", "to": "restore", "t1": 3.1, "t2": 4.4, "label": "call lj_trace_exit(J, &ex)", "mono": true, "tone": "amber"},
+    {"from": "restore", "to": "stub", "t1": 6.1, "t2": 7.1, "label": "返回 MULTRES / 0 / -17", "tone": "teal"},
+    {"from": "stub", "to": "interp", "t1": 7.6, "t2": 8.9, "label": "vm_exit_interp -> [DISPATCH+OP*8]", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "restore", "t": 6.2, "text": "热出口累计 ++snap->count >= hotexit(10) 时，在返回解释器前立刻将 J->state 置为 LJ_TRACE_START 录制 Side Trace。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/vm_x64.dasc:2449-2560、src/lj_trace.c:891-979、src/lj_snap.c:945-1034。"
+}

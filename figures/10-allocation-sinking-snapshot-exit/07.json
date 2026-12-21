@@ -1,0 +1,72 @@
+{
+  "type": "log_tape",
+  "title": "双架构ExitState栈帧剖面：寄存器转储与溢出槽",
+  "subtitle": "vm_exit_handler 在原生栈上原位拼出 ExitState 供 C 侧 lj_snap_restore 直接按 RID 下标索引",
+  "badge": "内存剖面",
+  "width": 1280,
+  "panels": [
+    {
+      "label": "(a) x86-64 ExitState（总计 1,280 B）：共享 16 组×32 桩（512 出口，2,160 B），两枚 push imm8 拼出 16 位 exitno",
+      "replicas": [
+        {
+          "label": "x86-64 栈低 -> 高",
+          "role": "vm_x64.dasc:2449",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "fpr[16] 128B", "state": "committed"},
+            {"idx": 2, "term": 128, "cmd": "gpr[16] 128B", "state": "committed"},
+            {"idx": 3, "term": 256, "cmd": "spill 1,024B", "state": "committed"},
+            {"idx": 4, "term": 1280, "cmd": "C 帧返回区", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Exit Stub 组 (32个)",
+          "role": "134 B/组 (GC64 间接)",
+          "icon": "bolt",
+          "tone": "amber",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "32×push+jmp8", "state": "committed"},
+            {"idx": 2, "term": 126, "cmd": "push hi 2B", "state": "committed"},
+            {"idx": 3, "term": 128, "cmd": "jmp [rip] 6B", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "x86-64 组内最大短跳偏移 (2+2)×(32-1)-2 = 122 B <= 127 B；r14/r15 回填覆盖原 push imm8 槽位，零额外栈开销"
+    },
+    {
+      "label": "(b) ARM64 ExitState（总计 1,536 B）：每 Trace 尾部独立 BL 数组，靠 LR 差值右移 2 位直算 exitno",
+      "replicas": [
+        {
+          "label": "ARM64 栈低 -> 高",
+          "role": "vm_arm64.dasc:2033",
+          "icon": "crown",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "d0..31 256B", "state": "committed"},
+            {"idx": 2, "term": 256, "cmd": "x0..sp 256B", "state": "committed"},
+            {"idx": 3, "term": 512, "cmd": "spill 1,024B", "state": "committed"},
+            {"idx": 4, "term": 1536, "cmd": "C 帧返回区", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Trace 尾出口桩",
+          "role": "20 出口 = 92/96 B",
+          "icon": "clock",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "STR LR+BL", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "MOVZ traceno", "state": "committed"},
+            {"idx": 3, "term": 12, "cmd": "N×BL (4B/个)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "ARM64 利用 BL 自动写 LR：exitno = ((orig_lr - lr) >> 2) - 2，traceno 直接从 [lr] 的 MOVZ 立即数解出"
+    }
+  ],
+  "note": "来源：LuaJIT b82d612fe6 src/lj_target_x86.h、src/lj_target_arm64.h、src/lj_asm_x86.h、src/lj_asm_arm64.h、vm_*.dasc 及 calc/10.py。"
+}
