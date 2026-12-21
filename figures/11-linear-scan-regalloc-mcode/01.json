@@ -1,0 +1,54 @@
+{
+  "type": "evolution_chain",
+  "title": "逆向单趟后端：砍掉三遍前端分析，从尾到头一次成码",
+  "subtitle": "利用Trace线性无汇合拓扑，将活跃分析、寄存器分配、溢出与汇编发射合并为单次逆序扫描",
+  "badge": "后端演进",
+  "width": 1160,
+  "cols": 3,
+  "steps": [
+    {
+      "era": "传统多趟图着色",
+      "title": "活跃集合 + 冲突图 + 重写",
+      "problem": "通用CFG含任意分支汇合，需先建支配树与迭代数据流求LiveIn/LiveOut",
+      "breakthrough": "Chaitin/Briggs图着色全局最优分配，能处理复杂控制流合并",
+      "new_pain": "O(V^2)构图与多遍IR重写耗时高，单线程Trace JIT编译预算吃不消",
+      "tone": "slate"
+    },
+    {
+      "era": "正向线性扫描",
+      "title": "Poletto-Sarkar活跃区间排序",
+      "problem": "图着色构图太慢，JIT需要线性复杂度分配器",
+      "breakthrough": "将活跃期压缩为[start, end]区间，按起点排序扫一遍即可分配与溢出",
+      "new_pain": "仍需先跑独立Liveness遍收集全部区间，且另需独立指令选择与发射遍",
+      "tone": "amber"
+    },
+    {
+      "era": "LuaJIT逆向单趟",
+      "title": "从Trace尾部倒扫直出机器码",
+      "problem": "Trace无分支汇合，任何正向预扫描都是多余的内存往返",
+      "breakthrough": "as->mcp从高地址向低地址倒长，首次遇引用即分配，遇定义点立刻释放",
+      "new_pain": "循环PHI对齐与Side Trace合并需靠RENAME与有限重汇编兜底（约2%重试）",
+      "tone": "blue"
+    }
+  ],
+  "branches": [
+    {
+      "title": "零额外Liveness内存",
+      "detail": "直接复写IRIns高16位prev为r|s，零活跃区间数组，32位/64位RegSet位图O(1)挑槽",
+      "tone": "green"
+    },
+    {
+      "title": "常量重物质化优先",
+      "detail": "驱逐按const < invar < var < PHI+64排序，优先重算常量与BASE/L，省去栈溢写",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "源码锚点",
+      "text": "lj_asm.c:2566 仅一个倒序 for 循环驱动全后端；95% Trace 零 RENAME，仅约 2% 需因 IR 扩容重汇编。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) src/lj_asm.c、src/lj_target.h 与 calc/11.py。"
+}

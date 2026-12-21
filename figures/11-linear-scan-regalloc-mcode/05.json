@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "地址模式融合四级折叠：把四条IR压成单条原生访存",
+  "subtitle": "依托逆向扫描的未分配状态判据 ra_noreg(ir->r)，无需提前构建树模式匹配器即可完成复杂寻址折叠",
+  "badge": "指令融合",
+  "width": 1160,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "第 1 级判据",
+      "title": "mayfuse 与 31 步无冲突",
+      "problem": "若跨循环边界或被后继引用则不能消去中间指令",
+      "breakthrough": "检查 ref > fuseref、ra_noreg(ir->r) 且 noconflict 距<=31条",
+      "new_pain": "超过 31 步主动放弃，避免线性扫描退化为 O(n^2)",
+      "tone": "slate"
+    },
+    {
+      "era": "第 2 级基址",
+      "title": "asm_fuseabase 消除共置加载",
+      "problem": "小数组 t->array 需先 FLOAD 读指针再算元素地址",
+      "breakthrough": "对 TNEW 且 asize<=16 直接折成 GCtab + 64B 固定偏移",
+      "new_pain": "若期间出现 IR_NEWREF 触发扩容重分配则禁止折叠",
+      "tone": "blue"
+    },
+    {
+      "era": "第 3 级寻址",
+      "title": "x86 ModRM/SIB 与 ARM64 移位",
+      "problem": "AREF/HREFK/XREF 含 base + idx*scale + ofs 多步算术",
+      "breakthrough": "x86 压入 [base+idx*8+ofs]；ARM64 折入 LSL/SXTW 与 U12/S9",
+      "new_pain": "x86-64 负索引防零扩展陷阱，跳过 (i+k) 偏移折叠",
+      "tone": "teal"
+    },
+    {
+      "era": "第 4 级窥孔",
+      "title": "算术吞访存与 LDP/STP 合并",
+      "problem": "加载完立刻算术或相邻读写会多占指令槽与寄存器",
+      "breakthrough": "x86 asm_fuseload 折入 addsd/cmp；ARM64 emit_lso 合并 LDP/STP",
+      "new_pain": "ARM64 合并须同查对齐与7位有符号范围（LuaJIT#1056）",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "x86-64 标志与 LEA 特化",
+      "detail": "flagmcp 删冗余 test r,r；asm_lea 用单条 LEA 实现三操作数加法与 (a+b)+k 融合",
+      "tone": "blue"
+    },
+    {
+      "title": "ARM64 位域与 FMA 融合",
+      "detail": "asm_fuseandshift->UBFM、asm_fuseorshift->EXTR；openresty/luajit2 另增 asm_fusenmadd",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "控制开关",
+      "text": "默认 -O3 开启 +fuse、关闭 +fma；排查后端融合缺陷可用 -O-fuse 立刻二分隔离。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) lj_asm_x86.h:99-525、lj_asm_arm64.h:135-433、lj_emit_arm64.h:143-173。"
+}

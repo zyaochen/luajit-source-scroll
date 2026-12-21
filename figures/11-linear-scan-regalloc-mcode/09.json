@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "后端Abort与MCode治理决策树：按错误码直达根因与调优",
+  "subtitle": "从 -jv 退化码与崩溃信号出发，区分寄存器压力、融合缺陷、跳距围困与 W^X 内核拦截",
+  "badge": "排障决策",
+  "width": 1200,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "首现症状是启动崩溃(SIGKILL/PANIC)还是 -jv 持续 Abort？"},
+    {"id": "q2", "kind": "question", "label": "崩溃发生在 macOS Hardened Runtime 还是 Linux SELinux/PaX？"},
+    {"id": "o_hrt", "kind": "recommend", "label": "macOS HRT: 编入 LUAJIT_ENABLE_OSX_HRT", "detail": "配 com.apple.security.cs.allow-jit 走 MAP_JIT + pthread_jit_write_protect_np", "tone": "blue"},
+    {"id": "o_sel", "kind": "recommend", "label": "Linux W^X: 放行 execmem 或排查 mprotect", "detail": "勿轻易设 LUAJIT_SECURITY_MCODE=0 留 RWX 攻击面，优先修正容器 seccomp/SELinux", "tone": "amber"},
+    {"id": "q3", "kind": "question", "label": "-jv 错误码属于 MCODEAL/MCODELM 还是 SPILLOV/NYIPHI/NYICOAL？"},
+    {"id": "o_mcode", "kind": "recommend", "label": "扩 maxmcode/sizemcode 并升级 >=68354f4447", "detail": "上游默认 2 MiB 装约 884 条 Trace；热网关调至 8–40 MiB，ARM64 升级跨窗间接跳转", "tone": "green"},
+    {"id": "o_reg", "kind": "recommend", "label": "拆分长热循环、降局部活变量或 -O-fuse 二分", "detail": "压低 PHI 环与 256 槽溢栈压力；若疑似 ARM64/x64 误编先用 -O-fuse 隔离验证", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：在 ARM64 盲目把 sizemcode 设到上百 MiB", "detail": "lib_jit.c 强截上限 131,008 KiB；单块过大既挤爆 127.94 MiB 跳窗又拉长 mprotect 停顿", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "崩溃 / SIGKILL", "tone": "red"},
+    {"from": "q1", "to": "q3", "label": "-jv Abort / 性能掉底", "tone": "blue"},
+    {"from": "q2", "to": "o_hrt", "label": "macOS Code Signature", "tone": "blue"},
+    {"from": "q2", "to": "o_sel", "label": "JITPROT / EACCES", "tone": "amber"},
+    {"from": "q3", "to": "o_mcode", "label": "MCODEAL / flush", "tone": "green"},
+    {"from": "q3", "to": "o_reg", "label": "SPILLOV / NYI* / 错算", "tone": "teal"},
+    {"from": "o_mcode", "to": "warn", "label": "调参陷阱", "tone": "red"}
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) src/lj_traceerr.h、src/lib_jit.c、LuaJIT#285/#1334 与 calc/11.py。"
+}

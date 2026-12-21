@@ -1,0 +1,74 @@
+{
+  "type": "log_tape",
+  "title": "MCode内存块双向剖面：元信息低位生长，机器码高位倒长",
+  "subtitle": "每块默认 64 KiB 匿名可执行页由底部元信息与顶部机器码相向逼近，靠 64 单位红区与 limiterr 防撞",
+  "badge": "MCode剖面",
+  "width": 1180,
+  "panels": [
+    {
+      "label": "(a) x86-64 GC64 64 KiB MCode 区：底部放 MCLink(16B)+DWARF2(60B)+共享退出口桩与64位常量，顶部倒写 Trace",
+      "replicas": [
+        {
+          "label": "低址区 mcbot↑",
+          "role": "元信息+共享桩",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "MCLink 16B", "state": "committed"},
+            {"idx": 2, "term": 0, "cmd": "DWARF 60B", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "ExitStub组", "state": "committed"},
+            {"idx": 4, "term": 0, "cmd": "K64常量池", "state": "committed"}
+          ]
+        },
+        {
+          "label": "中间安全区",
+          "role": "红区 + 剩余",
+          "icon": "clock",
+          "tone": "slate",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 5, "term": 0, "cmd": "REDZONE 64B", "state": "conflict"},
+            {"idx": 6, "term": 0, "cmd": "空闲可分配", "state": "normal"},
+            {"idx": 7, "term": 0, "cmd": "mcp 倒写↓", "state": "committed"},
+            {"idx": 8, "term": 0, "cmd": "Trace#N..#1", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "as->mcp < as->mclim (mcbot + 64B) 触发 lj_mcode_limiterr：若超 maxmcode 抛 MCODEAL，否则新开块抛 MCODELM 重试"
+    },
+    {
+      "label": "(b) ARM64 64 KiB MCode 区：每条 Trace 尾段自带私有退出口桩（4B/出口 + 12–16B 跳板），红区宽 256 B",
+      "replicas": [
+        {
+          "label": "低址区 mcbot↑",
+          "role": "元信息(76B)",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "MCLink 16B", "state": "committed"},
+            {"idx": 2, "term": 0, "cmd": "DWARF 60B", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "REDZONE 256B", "state": "conflict"},
+            {"idx": 4, "term": 0, "cmd": "空闲可分配", "state": "normal"}
+          ]
+        },
+        {
+          "label": "高址区 mctop↓",
+          "role": "Trace+私有桩",
+          "icon": "bolt",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 5, "term": 0, "cmd": "Trace#2主体", "state": "committed"},
+            {"idx": 6, "term": 0, "cmd": "Trace#2桩", "state": "committed"},
+            {"idx": 7, "term": 0, "cmd": "Trace#1主体", "state": "committed"},
+            {"idx": 8, "term": 0, "cmd": "Trace#1桩", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "上游 maxmcode=2,048 KiB (32块)；OpenResty luajit2 提至 40,960 KiB (640块)，单块均以 16 B MCLink 串成单链表"
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) src/lj_mcode.c、src/lj_err.c:557-629、src/lj_jit.h 与 calc/11.py。"
+}

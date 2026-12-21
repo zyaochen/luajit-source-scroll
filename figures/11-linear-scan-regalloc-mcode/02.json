@@ -1,0 +1,74 @@
+{
+  "type": "log_tape",
+  "title": "IR与MCode双指针逆扫：遇引用即分配，遇定义即释放",
+  "subtitle": "展示一次线性逆扫如何同时完成DCE跳过、寄存器生命周期管理与高地址向低地址倒序成码",
+  "badge": "逆向扫描",
+  "width": 1160,
+  "panels": [
+    {
+      "label": "(a) 倒扫至尾端使用点 IR 0014：ra_alloc1 首次遇 op1=0011 立即占槽，MCode 指针 mcp 向低地址回退",
+      "replicas": [
+        {
+          "label": "SSA IR数组",
+          "role": "curins 递减",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 11, "term": 1, "cmd": "ADD r=eax", "state": "committed"},
+            {"idx": 12, "term": 1, "cmd": "NOP (DCE)", "state": "normal"},
+            {"idx": 13, "term": 1, "cmd": "MUL r=ecx", "state": "committed"},
+            {"idx": 14, "term": 1, "cmd": "ASTORE 11", "state": "committed"}
+          ]
+        },
+        {
+          "label": "MCode尾段",
+          "role": "mcp 高->低",
+          "icon": "bolt",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "[未写低址]", "state": "normal"},
+            {"idx": 2, "term": 0, "cmd": "mov [r+8],eax", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "jmp loop", "state": "committed"},
+            {"idx": 4, "term": 0, "cmd": "mctop(高址)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "IR 0012 未被任何后继引用（!ra_used && !ir_sideeff），倒扫直接跳过实现免费二次 DCE"
+    },
+    {
+      "label": "(b) 继续倒扫至定义点 IR 0011：ra_dest 取出 eax 后立即 ra_free(eax)，若带溢出槽 s 再补 ra_save",
+      "replicas": [
+        {
+          "label": "SSA IR数组",
+          "role": "ir->prev=r|s",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 11, "term": 1, "cmd": "ADD dest=eax", "state": "committed"},
+            {"idx": 12, "term": 1, "cmd": "已跳过", "state": "normal"},
+            {"idx": 13, "term": 1, "cmd": "MUL 已释放", "state": "normal"},
+            {"idx": 14, "term": 1, "cmd": "已完成", "state": "normal"}
+          ]
+        },
+        {
+          "label": "MCode成码",
+          "role": "低址->高址执行",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "add eax,edx", "state": "committed"},
+            {"idx": 2, "term": 0, "cmd": "imul ecx,2", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "mov [r+8],eax", "state": "committed"},
+            {"idx": 4, "term": 0, "cmd": "jmp loop", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "倒序写入的字节流在正向执行时恰好按 0011 -> 0013 -> 0014 顺序运行；结束时 freeset 必回归 RSET_ALL"
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) src/lj_asm.c (lj_asm_trace / ra_dest / ra_alloc1)。"
+}

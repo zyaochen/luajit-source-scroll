@@ -1,0 +1,29 @@
+{
+  "type": "spacetime",
+  "title": "跨循环PHI寄存器对齐：逆向重命名与破环回溯时序",
+  "subtitle": "从循环尾 IR_PHI 锚定右操作数寄存器开始，经循环体逆扫至 IR_LOOP 统一重排，再由 Side Trace 头部接力",
+  "badge": "PHI对齐时序",
+  "width": 1160,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "phi", "label": "IR_PHI (循环尾)", "role": "asm_phi 定槽", "tone": "blue", "icon": "crown"},
+    {"id": "body", "label": "Loop Body 逆扫", "role": "变体段分配", "tone": "teal", "icon": "bolt"},
+    {"id": "loop", "label": "IR_LOOP 边界", "role": "asm_phi_shuffle", "tone": "amber", "icon": "clock"},
+    {"id": "head", "label": "Trace 头部 / Side", "role": "asm_head_side", "tone": "purple", "icon": "server"}
+  ],
+  "events": [
+    {"node": "phi", "t": 1.2, "kind": "dot", "label": "保留>=1空闲槽防死锁", "tone": "blue"},
+    {"node": "loop", "t": 5.5, "t2": 7.0, "kind": "gc_pause", "label": "重排+破环+重算不变量", "pos": "above", "tone": "amber"},
+    {"node": "head", "t": 9.2, "kind": "dot", "label": "pallow守父栈检查", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "phi", "to": "body", "t1": 1.6, "t2": 2.9, "label": "op2占r, 设op1 Hint=r, 置phiset", "tone": "blue"},
+    {"from": "body", "to": "loop", "t1": 3.4, "t2": 4.9, "label": "循环体优先命中Hint(多数零move)", "tone": "teal"},
+    {"from": "loop", "to": "body", "t1": 5.8, "t2": 6.8, "label": "失配/成环: asm_phi_break+ra_rename", "tone": "red", "dashed": true},
+    {"from": "loop", "to": "head", "t1": 7.3, "t2": 8.6, "label": "IR_RENAME入尾槽(<=1槽免重汇编)", "tone": "purple"}
+  ],
+  "callouts": [
+    {"node": "head", "t": 5.2, "text": "Side Trace 头部 3 趟合并：回收父栈槽 -> 破环重命名 -> 仅保留父栈检查 pallow（LuaJIT#1016/#1031）。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) src/lj_asm.c:1458-1707、1942-2112 与 LuaJIT#1016/#1031。"
+}

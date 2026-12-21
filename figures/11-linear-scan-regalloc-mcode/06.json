@@ -1,0 +1,79 @@
+{
+  "type": "matrix_diff",
+  "title": "x86-64与ARM64后端六维对照：寄存器、桩与编码取舍",
+  "subtitle": "同一套逆向分配器面对变长CISC与定长RISC，在寄存器池、退出口桩、常量加载与补丁扫描上分道扬镳",
+  "badge": "双架构对照",
+  "width": 1280,
+  "name_col_width": 184,
+  "name_col_title": "架构维度",
+  "columns": ["x86-64 (System V, GC64)", "ARM64 (AArch64, GC64)", "工程影响与边界"],
+  "rows": [
+    {
+      "name": "可分配寄存器池",
+      "subtitle": "GPR + FPR",
+      "badge": "30 vs 59",
+      "tone": "blue",
+      "cells": [
+        "14 GPR(扣RSP与R14 DISPATCH) + 16 XMM；32位RegSet，bswap优先低8槽省REX",
+        "27 GPR(扣X18/FP/LR/SP/GL) + 32 D；64位RegSet，几乎免二操作数mov补救",
+        "ARM64 可用寄存器近翻倍，高压力循环溢栈与 ra_left 复制显著更少"
+      ]
+    },
+    {
+      "name": "指令发射与红区",
+      "subtitle": "MCode 单位",
+      "badge": "1B vs 4B",
+      "tone": "teal",
+      "cells": [
+        "uint8_t 变长字节流；MCLIM_REDZONE = 64 B；mcofs 最大 65,535 B (64 KiB)",
+        "uint32_t 32位定长字；MCLIM_REDZONE = 256 B；mcofs 最大 262,140 B (256 KiB)",
+        "x86-64 需 512 B 长度解码表 asm_x86_inslen 扫描补丁；ARM64 逐字位掩码"
+      ]
+    },
+    {
+      "name": "退出口桩布局",
+      "subtitle": "Exit Stub",
+      "badge": "共享 vs 私有",
+      "tone": "amber",
+      "cells": [
+        "跨 Trace 共享于 mcbot，每组 32 槽 133–134 B，16 组上限 512 出口，ExitState 1,280 B",
+        "每 Trace 尾段私有，每出口 1 条 4 B BL + 3–4 条尾指令，ExitState 1,536 B",
+        "x86-64 省每 Trace 空间；ARM64 贴近 Trace 尾部适配 B.cc +-1 MiB 窄跳距"
+      ]
+    },
+    {
+      "name": "相对跳转半径",
+      "subtitle": "JUMPRANGE",
+      "badge": "2GiB vs 128MiB",
+      "tone": "red",
+      "cells": [
+        "LJ_TARGET_JUMPRANGE = 31 (+-2 GiB)；MCODE_RANGE64 ≈ 2,047.94 MiB",
+        "LJ_TARGET_JUMPRANGE = 27 (+-128 MiB)；MCODE_RANGE64 ≈ 127.94 MiB，页 16 KiB",
+        "ARM64 相对跳转窗窄 16 倍；2025年 68354f4447 引入间接跳转彻底脱困"
+      ]
+    },
+    {
+      "name": "循环优化特化",
+      "subtitle": "对齐与合并",
+      "badge": "realign vs LDP",
+      "tone": "green",
+      "cells": [
+        "循环体 <128 B 触发二次汇编 16 B 对齐，近跳 5–6 B 缩成 2 B 短跳",
+        "emit_lso 窥孔将相邻 LDR/STR 合并为 LDP/STP，配 K12/K13/ADRP",
+        "x86-64 省取指带宽；ARM64 借成对访存翻倍栈与结构体吞吐"
+      ]
+    },
+    {
+      "name": "常量编码与补丁",
+      "subtitle": "K64 / patchexit",
+      "badge": "RIP vs kdelta",
+      "tone": "purple",
+      "cells": [
+        "64位常量超距时落 mcbot 池供 RIP 相对加载；patchexit 靠 512 B 解码表",
+        "优先 K12/K13/FP8、emit_kdelta 差值与 ADRP；patchexit 逐字位掩码扫描",
+        "x86-64 需避开 GC 检查 nop 守卫；ARM64 用 NOPATCH_GC_CHECK 标记阻断误补"
+      ]
+    }
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) lj_target_x86.h、lj_target_arm64.h、lj_asm_x86.h、lj_asm_arm64.h 与 calc/11.py。"
+}

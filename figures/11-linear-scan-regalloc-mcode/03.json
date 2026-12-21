@@ -1,0 +1,32 @@
+{
+  "type": "state_machine",
+  "title": "寄存器生命周期与驱逐阶梯：常量重物质化优先于溢栈",
+  "subtitle": "物理寄存器池耗尽时按 RegCost 选最小成本项，优先重算常量与弱引用，最后才落 256 槽栈溢出",
+  "badge": "分配状态机",
+  "width": 1160,
+  "row_height": 172,
+  "states": [
+    {"id": "init", "label": "RID_INIT (0xFF)", "sub": "未分配且无提示，可携带 Hint", "row": 0, "col": 0, "tone": "slate", "icon": "clock"},
+    {"id": "weak", "label": "Weak 弱持有", "sub": "仅 Snapshot 逃逸分配，优先回收", "row": 0, "col": 1, "tone": "amber", "icon": "server"},
+    {"id": "live", "label": "Live 强持有", "sub": "高bit=0直接编码，登记 cost[r]", "row": 0, "col": 2, "tone": "blue", "icon": "crown"},
+    {"id": "remat", "label": "ra_rematk 重物质化", "sub": "ref<=REF_BASE直接发loadi/getgl", "row": 1, "col": 0, "tone": "green", "icon": "bolt"},
+    {"id": "spill", "label": "ra_spill 溢栈", "sub": "分配4B槽(64b偶奇对)，上限256槽", "row": 1, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "freed", "label": "ra_free 归还", "sub": "定义点ra_dest释放回freeset", "row": 1, "col": 2, "tone": "green", "icon": "server"}
+  ],
+  "transitions": [
+    {"from": "init", "to": "weak", "label": "asm_snap_alloc1", "tone": "amber", "curve": -16},
+    {"from": "init", "to": "live", "label": "ra_allocref", "tone": "blue", "curve": -42},
+    {"from": "weak", "to": "live", "label": "ra_noweak(强用)", "tone": "blue", "curve": -16},
+    {"from": "live", "to": "remat", "label": "evict且可remat", "tone": "green", "curve": 28},
+    {"from": "live", "to": "spill", "label": "evict最远ref", "tone": "red", "curve": 24},
+    {"from": "weak", "to": "spill", "label": "免emit_spload", "tone": "amber", "style": "dashed", "curve": 18},
+    {"from": "live", "to": "freed", "label": "遇定义点ra_dest", "tone": "green", "curve": 20},
+    {"from": "spill", "to": "freed", "label": "定义点补ra_save", "tone": "amber", "curve": 16}
+  ],
+  "guards_title": "混合成本排序不变量（src/lj_target.h & src/lj_asm.c）",
+  "guards": [
+    "RegCost = ((ref + (isPHI ? 64 : 0)) << 16) | ref：天然满足 const < invariant < variant < PHI(+64)",
+    "溢栈槽满 256 槽（1,024 B）抛 LJ_TRERR_SPILLOV；退出时 freeset != RSET_ALL 抛 LJ_TRERR_BADRA"
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) src/lj_target.h:121-132、src/lj_asm.c:372-521 与 calc/11.py。"
+}

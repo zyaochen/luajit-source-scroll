@@ -1,0 +1,31 @@
+{
+  "type": "state_machine",
+  "title": "MCode保护状态与W^X切换：RW生成与RX执行的严格隔离",
+  "subtitle": "默认 LUAJIT_SECURITY_MCODE=1 绝不同时开放可写与可执行；POSIX 用 mprotect，macOS HRT 用 MAP_JIT 线程切换",
+  "badge": "W^X保护机",
+  "width": 1180,
+  "row_height": 172,
+  "states": [
+    {"id": "alloc", "label": "mcode_alloc 探址", "sub": "邻块+15次64KiB伪随机，macOS走0x4c4a", "row": 0, "col": 0, "tone": "slate", "icon": "clock"},
+    {"id": "rw", "label": "MCPROT_RW (可写不可执)", "sub": "lj_mcode_reserve / patch 汇编改写期", "row": 0, "col": 1, "tone": "amber", "icon": "bolt"},
+    {"id": "rx", "label": "MCPROT_RX (可执不可写)", "sub": "lj_mcode_commit + lj_mcode_sync 后运行", "row": 0, "col": 2, "tone": "green", "icon": "crown"},
+    {"id": "hrt", "label": "macOS HRT (MAP_JIT)", "sub": "mmap PROT_EXEC|MAP_JIT + 线程级保护切换", "row": 1, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "flush", "label": "MCODEAL -> flushall", "sub": "越界/探址失败：首块关JIT，后续清全池", "row": 1, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "panic", "label": "mcode_protfail", "sub": "mprotect失败(SELinux/W^X)直抛JITPROT", "row": 1, "col": 2, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "alloc", "to": "rw", "label": "命中MCODE_RANGE64", "tone": "amber", "curve": -16},
+    {"from": "rw", "to": "rx", "label": "commit + icache同步", "tone": "green", "curve": -22},
+    {"from": "rx", "to": "rw", "label": "下条Trace或patchexit", "tone": "amber", "curve": 22},
+    {"from": "alloc", "to": "hrt", "label": "LUAJIT_ENABLE_OSX_HRT", "tone": "blue", "curve": 24},
+    {"from": "hrt", "to": "rx", "label": "pthread_jit_write_protect(1)", "tone": "blue", "curve": 28},
+    {"from": "alloc", "to": "flush", "label": "16次探测全落窗外", "tone": "red", "curve": 18},
+    {"from": "rw", "to": "panic", "label": "内核拒绝mprotect", "tone": "red", "style": "dashed", "curve": 20}
+  ],
+  "guards_title": "跨平台可执行内存守卫（src/lj_mcode.c & Apple Silicon 文档）",
+  "guards": [
+    "x86-64 硬件维护 I-Cache/D-Cache 一致性（lj_mcode_sync 为空）；ARM64/iOS 必调 __clear_cache 或 sys_icache_invalidate",
+    "macOS Hardened Runtime 须启用 -DLUAJIT_ENABLE_OSX_HRT + com.apple.security.cs.allow-jit，否则首次执行即 SIGKILL"
+  ],
+  "note": "来源：LuaJIT 2.1 (b82d612fe6) src/lj_mcode.c:42-468、LuaJIT#285、LuaJIT#1334 与 Apple Silicon JIT 文档。"
+}
