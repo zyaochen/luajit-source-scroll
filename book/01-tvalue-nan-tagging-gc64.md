@@ -47,7 +47,7 @@ $$
 \text{Slots per 64 B Cache Line} = \frac{64}{\text{sizeof}(\text{TValue})} = \begin{cases} 4, & \text{Lua 5.1 (16 B)} \\ 8, & \text{LuaJIT 2.1 (8 B)} \end{cases}
 $$
 
-对 1,000,000 元素的数组而言，Lua 5.1 仅数组槽位就占 15.26 MiB（250,000 条缓存行），而 LuaJIT 2.1 仅占 7.63 MiB（125,000 条缓存行），且单槽恰好装进单个 64 位通用寄存器，一条 `mov` 即可完成搬运与参数传递。横向对照当代三大动态语言值表示路线（与兄弟书[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/)、[《Erlang 源码长卷》](https://zyaochen.github.io/erlang-source-scroll/)形成呼应）：
+对 1,000,000 元素的数组而言，Lua 5.1 仅数组槽位就占 15.26 MiB（250,000 条缓存行），而 LuaJIT 2.1 仅占 7.63 MiB（125,000 条缓存行），且单槽恰好装进单个 64 位通用寄存器，一条 `mov` 即可完成搬运与参数传递。横向对照当代三大动态语言值表示路线：
 
 | 路线 | 代表运行时 | 单槽体积 | 核心机制 | 主要收益与约束 |
 |---|---|---|---|---|
@@ -458,7 +458,6 @@ void *lj_lightud_intern(lua_State *L, void *p) {
 ## 延伸阅读
 
 - **本书后续篇目**：[LJT-02｜GCstr 字符串驻留、哈希抗碰撞（SipHash）与 string.buffer 零拷贝](./02-gcstr-interning-hash-buffer.md)、[LJT-03｜GCtab 混合表：数组/哈希双段、Brent 散列与 OpenResty table 扩展](./03-gctab-array-hash-brent.md)、[LJT-13｜增量三色标记清除 GC、前/后向写屏障、gcstepmul 与 GC 抖动](./13-incremental-tricolor-gc-barriers.md)、[LJT-14｜lj_alloc（dlmalloc 变体）、低 2 GiB mmap 约束与 GC64 内存治理](./14-lj-alloc-mmap-memory-arena.md)。
-- **兄弟长卷**：[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/)（CPython 3.15 对象模型）、[《Erlang 源码长卷》](https://zyaochen.github.io/erlang-source-scroll/)（BEAM 低位标记 `Eterm`）、[《Java 源码长卷》](https://zyaochen.github.io/java-source-scroll/)（HotSpot CompressedOops）、[《Nginx 运维与开发实战》](https://zyaochen.github.io/nginx-devops/)（Worker 进程与 slab 内存）。
 
 ---
 

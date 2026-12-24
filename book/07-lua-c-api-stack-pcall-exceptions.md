@@ -349,7 +349,6 @@ LUA_API int lua_yield(lua_State *L, int nresults)
 ## 延伸阅读
 
 - **本系列前后衔接**：上一篇 [LJT-06｜DynASM 汇编解释器：寄存器约定、快速分发与内建 Fast Function](./06-dynasm-assembly-interpreter.md) 拆解了 `vm_x64.dasc`/`vm_arm64.dasc` 固定寄存器与 57 条汇编 Fast Function；下一篇 [LJT-08｜Trace JIT 内核：Hotcount 热度触发、字节码录制与 Side Trace 树](./08-trace-jit-hotcount-recording.md) 将继续沿着 `lj_ffrecord_func` 与 `recff_pcall` 进入 Trace 录制；[LJT-10｜Allocation Sinking 分配下沉、Snapshot 快照与 Side Exit 恢复](./10-allocation-sinking-snapshot-exit.md) 补全 `err_unwind_jit` 跳至 Side Exit 后的 `lj_snap_restore` 物化细节；[LJT-18｜ngx.thread 轻线程、Cosocket 非阻塞 epoll 调度与连接池保活](./18-openresty-light-threads-cosocket.md) 则将 `CFRAME_RESUME` 与 `return lua_yield(L, 0)` 接入 Nginx 事件循环。
-- **兄弟书对照**：[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/) 对比展示了 CPython C API 引用计数模型与 `_PyInterpreterFrame` 异常表；[《Rust 源码长卷》](https://zyaochen.github.io/rust-source-scroll/) 剖析了 Rust `panic=unwind` 同样基于 DWARF2 `.eh_frame` 执行 RAII `Drop` 析构与 `catch_unwind`；[《Go 源码长卷》](https://zyaochen.github.io/go-source-scroll/) 展示了 Go 如何用可扩容协程栈与 `defer`/`panic`/`recover` 避开系统 C 栈展开器。
 
 ---
 

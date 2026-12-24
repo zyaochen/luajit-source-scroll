@@ -492,7 +492,6 @@ end
 ## 延伸阅读
 
 - **本书关联章节**：回看 [LJT-01｜TValue NaN 装箱、GCobj 公共头与 GC64 突破 2 GiB 限制](./01-tvalue-nan-tagging-gc64.md) 巩固 47 位 `GCRef` 指针编码；续读 [LJT-03｜GCtab 混合表：数组/哈希双段、Brent 散列与 OpenResty table 扩展](./03-gctab-array-hash-brent.md) 追踪 `s->sid` 进入 `hashstr` 后的表节点布局；关于 `GCSsweepstring` 在三色 GC 状态机中的步进节奏与 `string.buffer` 在 OpenResty 中的落地，分别见 [LJT-13｜增量三色标记清除 GC](./13-incremental-tricolor-gc-barriers.md) 与 [LJT-20｜lua-resty-core FFI 化重构](./20-openresty-lua-resty-core-ffi.md)。
-- **兄弟书跨语言对照**：对比其他语言运行时的字符串内存表示与 HashDoS 防御，可互跳阅读 [Python 源码长卷](https://zyaochen.github.io/python-source-scroll/)（CPython 3.15 紧凑字符串与 PEP 456 SipHash-1-3）、[Rust 源码长卷](https://zyaochen.github.io/rust-source-scroll/)（`String`/`&str` 非驻留切片与 `HashMap` 默认 SipHash-1-3）、[Go 源码长卷](https://zyaochen.github.io/go-source-scroll/)（只读二元组与 AES-NI 运行时哈希）及 [Nginx 运维与开发实战](https://zyaochen.github.io/nginx-devops/)（`ngx_str_t` 与连接缓冲池）。
 
 ---
 

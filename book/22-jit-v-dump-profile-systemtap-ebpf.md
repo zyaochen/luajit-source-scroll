@@ -347,7 +347,6 @@ gdb -q /usr/local/openresty/nginx/sbin/nginx /var/cores/core.18422
 ## 延伸阅读
 
 - **全书前序关联卷**：[LJT-08](./08-trace-jit-hotcount-recording.md)（Root/Side Trace 与 Stitch）、[LJT-10](./10-allocation-sinking-snapshot-exit.md)（Allocation Sinking 与 Snapshot）、[LJT-12](./12-nyis-trace-aborts-jit-tuning.md)（NYI 与 Abort 惩罚）、[LJT-18](./18-openresty-light-threads-cosocket.md) 与 [LJT-19](./19-openresty-shdict-lrucache-locks.md)（Cosocket 与 `shdict` 阻塞源）、[LJT-21](./21-openresty-luajit2-extensions-kong-apisix.md)（`openresty/luajit2` 分支增强）
-- **兄弟书跨生态对照**：[Nginx 运维与开发实战（nginx-devops）](https://zyaochen.github.io/nginx-devops/)、[SRE-Runtime](https://zyaochen.github.io/sre-runtime/)、[SRE-System](https://zyaochen.github.io/sre-system/)、[Go 源码长卷](https://zyaochen.github.io/go-source-scroll/)、[Rust 源码长卷](https://zyaochen.github.io/rust-source-scroll/)、[Python 源码长卷](https://zyaochen.github.io/python-source-scroll/)、[Erlang 源码长卷](https://zyaochen.github.io/erlang-source-scroll/)、[Java 源码长卷](https://zyaochen.github.io/java-source-scroll/)
 
 ---
 

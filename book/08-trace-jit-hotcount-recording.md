@@ -31,7 +31,7 @@
 
 ### 1.1 整函数控制流图 vs 线性单路径热轨迹
 
-HotSpot C2（详见[《Java 源码长卷》](https://zyaochen.github.io/java-source-scroll/)）与 V8 TurboFan 等 Method JIT 以「整个方法或函数」为编译单元。编译器构建完整控制流图（CFG）并在汇聚块插入 Phi 节点，结合 Inline Cache（IC）类型反馈做投机优化，再按字节码体量与调用频次等启发式预算决定内联深度。为兼顾冷热分支、多态对象与去优化回退，Method JIT 通常配备多层编译管线、厚重的去优化表与图着色分配器，代码规模动辄数十万至数百万行 C++。
+HotSpot C2与 V8 TurboFan 等 Method JIT 以「整个方法或函数」为编译单元。编译器构建完整控制流图（CFG）并在汇聚块插入 Phi 节点，结合 Inline Cache（IC）类型反馈做投机优化，再按字节码体量与调用频次等启发式预算决定内联深度。为兼顾冷热分支、多态对象与去优化回退，Method JIT 通常配备多层编译管线、厚重的去优化表与图着色分配器，代码规模动辄数十万至数百万行 C++。
 
 LuaJIT 2.1 走了单路径追踪路线。2009 年 11 月，Mike Pall 在 `lua-l` 公开信中将 LuaJIT 2.0 内核归纳为自然循环优先（NLF）选区、双缓存行哈希热度计数与借快照实现的副作用下沉 [[22]](http://lua-users.org/lists/lua-l/2009-11/msg00089.html)。一条 Trace 仅记录运行时真实走过的一条直线指令序列——除尾部回环外不存在内部控制流合流，所有条件分支、类型假设、数组边界与函数身份检查一律化作单向 Guard：成立则直进，失败则从对应快照退出到解释器（Side Exit）[[23]](https://blog.cloudflare.com/luajit-hacking-getting-next-out-of-the-nyi-list/)。
 
@@ -398,7 +398,6 @@ jmp ->cont_nop
 ## 延伸阅读
 
 - **后续内核篇章**：直线 IR 如何借双向数组完成在线 FOLD/CSE/DCE 与循环剥离，见 [LJT-09｜线性双向 SSA IR、FOLD/CSE/DCE、循环剥离与 LICM 优化](./09-ssa-ir-opt-fold-cse-loop.md)；临时对象下沉与 Side Exit 快照还原，见 [LJT-10｜Allocation Sinking 分配下沉、Snapshot 快照与 Side Exit 恢复](./10-allocation-sinking-snapshot-exit.md)；完整 NYI 清单与参数调优，见 [LJT-12｜NYI 字节码、Trace Abort 风暴、Blacklist 惩罚与 JIT 参数调优](./12-nyis-trace-aborts-jit-tuning.md)。
-- **兄弟书横向对照**：方法级分层 JIT 的 CFG 与去优化见[《Java 源码长卷》](https://zyaochen.github.io/java-source-scroll/)；CPython 3.15 解释器特化演进见[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/)；多语言运行时抖动治理见[《SRE-Runtime》](https://zyaochen.github.io/sre-runtime/)。
 
 ---
 

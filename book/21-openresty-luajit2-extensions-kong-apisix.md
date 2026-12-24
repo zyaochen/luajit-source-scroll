@@ -442,7 +442,6 @@ PR `#160`（v2.9.3）改为先在无 `yield` 的紧凑循环里走完 `self.tree
 - [LJT-19｜ngx.shared.DICT 锁与 resty.lrucache](./19-openresty-shdict-lrucache-locks.md)：L1 无锁读与 L2 共享词典自旋锁模型。
 - [LJT-20｜lua-resty-core FFI、PCRE2 JIT 与零拷贝缓冲](./20-openresty-lua-resty-core-ffi.md)：182 个裸 FFI ABI、4 KiB 复用缓冲与 PCRE2 护栏。
 - [LJT-22｜jit.v / jit.dump、lj_profile 与 eBPF 排障](./22-jit-v-dump-profile-systemtap-ebpf.md)：`jit.v`、`jit.p`、SystemTap 与 eBPF 线上剖析工具链。
-- [Nginx 运维与开发实战（nginx-devops）](https://zyaochen.github.io/nginx-devops/) 与 [Rust 源码长卷](https://zyaochen.github.io/rust-source-scroll/)：对照 Nginx 多进程事件循环与 Rust 异步运行时权衡。
 
 ---
 

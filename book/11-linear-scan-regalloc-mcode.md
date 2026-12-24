@@ -360,7 +360,6 @@ static void *mcode_alloc_at(uintptr_t hint, size_t sz, int prot)
 
 - **上篇回顾**：[LJT-10｜Allocation Sinking 分配下沉、Snapshot 快照与 Side Exit 恢复](./10-allocation-sinking-snapshot-exit.md)——衔接理解 `RID_SINK`/`RID_SUNK` 如何流经 `asm_snap_alloc1()` 以及 `ExitState` 如何把物理寄存器与 256 槽溢栈区还原回虚拟栈。
 - **下篇预告**：[LJT-12｜NYI 字节码、Trace Abort 风暴、Blacklist 惩罚与 JIT 参数调优](./12-nyis-trace-aborts-jit-tuning.md)——系统盘点全部 `LJ_TRERR_*` 中止码、指数退避黑名单与生产 `-O` 参数调优矩阵。
-- **跨语言对照**：[《Java 源码长卷》](https://zyaochen.github.io/java-source-scroll/)（HotSpot C1 线性扫描与 C2 图着色对比）、[《Go 源码长卷》](https://zyaochen.github.io/go-source-scroll/)（Go SSA 正向线性扫描与寄存器 ABI）与 [《Erlang 源码长卷》](https://zyaochen.github.io/erlang-source-scroll/)（BeamAsm 模板式 JIT 零寄存器分配与 W^X 双映射）。
 - **底层论文与调试宏**：Poletto & Sarkar *Linear Scan Register Allocation*（ACM TOPLAS 1999，DOI `10.1145/330249.330250`）与 `src/lj_asm.c`（启用 `#define LUAJIT_DEBUG_RA` 可打印每条 IR 的完整逆向分配轨迹）。
 
 ---

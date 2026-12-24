@@ -41,7 +41,7 @@
 2. **单一间接跳转点拖垮硬件 BTB**：所有字节码尾部都跳回同一个循环头，全虚拟机挤占同一条间接跳转指令。CPU 分支目标缓冲（BTB）按跳转指令地址记录历史，不同指令交替切换让间接分支误预测率居高不下，单次冲刷动辄损失 15–20 周期。
 3. **Computed `goto` 难逃尾合并与寄存器漂移**：即便用 GCC/Clang 的 `goto *dispatch[op]` 在每条 `case` 尾部复制分发，编译器眼中的 CFG 变成任意节点互通的稠密图，`-O2`/`-O3` 的尾合并（tail-merging）与 CSE 常把复制出的分发尾部重新折叠回单点；且 C 语言无法要求分配器在每条 `goto` 出口前把 `PC`/`BASE`/`DISPATCH` 固定在同一组物理寄存器，导致块间夹杂大量搬运指令。
 
-横向对照兄弟书也能印证同一趋势：[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/)记录了 CPython 3.14+ 引入尾调用解释器绕开单函数寄存器退化的演进，[《Erlang 源码长卷》](https://zyaochen.github.io/erlang-source-scroll/)则展示了 BEAM 如何在 OTP 24 转向 BeamAsm 直接发射本地汇编。LuaJIT 选择了更彻底的构建期预处理汇编路线。
+横向对照主流虚拟机也能印证同一趋势：CPython 3.14+ 引入尾调用解释器绕开单函数寄存器退化，BEAM 则在 OTP 24 转向 BeamAsm 直接发射本地汇编。LuaJIT 选择了更彻底的构建期预处理汇编路线。
 
 ### 1.2 DynASM 与 `buildvm` 构建期流水线
 
@@ -386,7 +386,6 @@ PowerPC（`src/vm_ppc.dasc:401-415`）则拆成 `ins_next1` 与 `ins_next2`，�
 ## 延伸阅读
 
 - **本系列前后衔接**：上一篇 [LJT-05｜单趟解析器、32 位定长寄存器字节码与 BCIns 编码](./05-lexer-parser-single-pass-bytecode.md) 拆解了 `BCIns` 四字段编码与 `GCproto` 常量表，是 `ins_NEXT` 预解码与 `KBASE` 寻址的输入源；下一篇 [LJT-07｜Lua/C API 虚拟栈、pcall/xpcall 错误传播与零开销异常展开](./07-lua-c-api-stack-pcall-exceptions.md) 将沿着 `CFRAME`、`BC_FUNCC` 与 DWARF 展开表继续剖析异常回卷；[LJT-08｜Trace JIT 内核：Hotcount 热度触发、字节码录制与 Side Trace 树](./08-trace-jit-hotcount-recording.md) 则从 `hotcount[64]` 下溢跳入 `->vm_hotloop` 与 `lj_vm_record` 接棒。
-- **兄弟书对照**：[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/) 剖析了 CPython 3.15 专门化字节码与尾调用解释器；[《Erlang 源码长卷》](https://zyaochen.github.io/erlang-source-scroll/) 展示了 BEAM 从 Computed `goto` 到 BeamAsm 本地汇编的演进路径。
 
 ---
 

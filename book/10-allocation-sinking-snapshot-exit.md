@@ -340,7 +340,6 @@ Allocation Sinking 与 Snapshot 恢复横跨前端、中端、后端与运行时
 - **后端篇**：[LJT-11｜Trace JIT 编译与机器码生成｜逆向线性扫描寄存器分配、x86-64/ARM64 汇编生成与 MCode 内存](./11-linear-scan-regalloc-mcode.md)——`RID_SINK`/`RID_SUNK`、`IR_RENAME` 与逆向寄存器分配。
 - **调优篇**：[LJT-12｜Trace JIT 编译与机器码生成｜NYI 列表、Trace Abort 机制与 JIT 性能诊断调优](./12-nyis-trace-aborts-jit-tuning.md)——侧迹中止与高侧退率的常见 NYI 陷阱。
 - **FFI 篇**：[LJT-15｜FFI 外部函数接口｜CType 类型系统、GCcdata 布局与 C 解析器](./15-ffi-ctype-cdata-cparser.md)——`GCcdata`/`GCcdataVar`、`CTF_VLA` 与 `lj_cdata_newv()` 分配路径。
-- **跨语言对照**：[《Java 源码长卷》](https://zyaochen.github.io/java-source-scroll/)（HotSpot C2 逃逸分析）、[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/)（CPython 3.15 Tier 2 侧退与帧重建）。
 
 ---
 

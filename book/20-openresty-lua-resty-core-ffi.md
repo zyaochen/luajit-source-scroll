@@ -433,7 +433,6 @@ end
 - [LJT-19｜ngx.shared.DICT 红黑树/LRU slab 锁与 worker 级 resty.lrucache](./19-openresty-shdict-lrucache-locks.md)：对照 `shdict` 锁临界区与 `resty.lrucache` 协同。
 - [LJT-21｜openresty/luajit2 增强分支与云原生网关（Kong/APISIX）热路径实践](./21-openresty-luajit2-extensions-kong-apisix.md)：看 Kong 与 APISIX 如何组合零分配网关热路径。
 - [LJT-22｜jit.v / jit.dump、lj_profile 采样、OpenResty XRay/eBPF 火焰图与排障](./22-jit-v-dump-profile-systemtap-ebpf.md)：掌握 `jit.v` 与混合栈火焰图诊断方法。
-- 兄弟书对照：[《Nginx 运维与开发实战》](https://zyaochen.github.io/nginx-devops/)、[《Rust 源码长卷》](https://zyaochen.github.io/rust-source-scroll/)、[《Go 源码长卷》](https://zyaochen.github.io/go-source-scroll/)、[《SRE-Runtime》](https://zyaochen.github.io/sre-runtime/)。
 
 ---
 

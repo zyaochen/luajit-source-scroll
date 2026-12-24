@@ -531,7 +531,6 @@ end
 
 - **本卷前后衔接**：回顾 64 位 `TValue` NaN 装箱与 `GCHeader` 请读 [LJT-01｜TValue NaN 装箱、GCobj 公共头与 GC64](./01-tvalue-nan-tagging-gc64.md)；回顾 `GCstr->sid` 与双层 ARX 抗碰撞请读 [LJT-02｜GCstr 字符串驻留、哈希抗碰撞与 string.buffer](./02-gcstr-interning-hash-buffer.md)；继续跟踪 `nomm` 负向缓存与元表查表机制请读 [LJT-04｜Proto、闭包 Upvalue 逃逸、Metatable 缓存与协程栈帧](./04-closures-upvalues-metatables-coroutines.md)。
 - **JIT、GC 与 OpenResty 深化**：深入 `IR_TNEW` 分配下沉请见 [LJT-10｜Allocation Sinking 分配下沉、Snapshot 快照与 Side Exit 恢复](./10-allocation-sinking-snapshot-exit.md)；深入 `lj_gc_barrierback` 后向写屏障与弱表清理请见 [LJT-13｜增量三色标记清除 GC、前/后向写屏障与 GC 抖动](./13-incremental-tricolor-gc-barriers.md)；深入 `openresty/luajit2` 全量补丁与云原生网关热路径请见 [LJT-21｜openresty/luajit2 增强分支与云原生网关热路径实践](./21-openresty-luajit2-extensions-kong-apisix.md)。
-- **跨语言容器对照**：对比 Nginx 共享内存 slab 请见 [Nginx 运维与开发实战](https://zyaochen.github.io/nginx-devops/)；对比 Go 哈希表请见 [Go 源码长卷](https://zyaochen.github.io/go-source-scroll/)；对比 CPython 紧凑字典请见 [Python 源码长卷](https://zyaochen.github.io/python-source-scroll/)。
 
 ---
 

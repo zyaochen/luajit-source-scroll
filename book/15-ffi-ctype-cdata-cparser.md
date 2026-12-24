@@ -534,7 +534,6 @@ $$
 - [LJT-10｜Trace JIT 编译与机器码生成｜Allocation Sinking 分配下沉、Snapshot 快照与 Side Exit 恢复](./10-allocation-sinking-snapshot-exit.md)：详述 `IR_CNEW`/`IR_CNEWI` 下沉后的快照编码与 Side Exit `snap_unsink` 恢复。
 - [LJT-14｜垃圾回收与内存分配器｜lj_alloc（dlmalloc 变体）、低 2 GiB mmap 约束与 GC64 内存治理](./14-lj-alloc-mmap-memory-arena.md)：解释 `CT_MEMALIGN = 3`（8 B）背后的 `lj_alloc` 对齐契约与 GC64 边界。
 - [LJT-20｜OpenResty 生产运行时与线上诊断｜lua-resty-core FFI 化重构、ngx.re PCRE2 JIT 与零拷贝缓冲](./20-openresty-lua-resty-core-ffi.md)：展示 OpenResty 如何将 `ngx.*` 接口全面 FFI 化消除 NYI。
-- [Rust 源码长卷](https://zyaochen.github.io/rust-source-scroll/) 与 [Python 源码长卷](https://zyaochen.github.io/python-source-scroll/)：横向对照 Rust 编译期 `#[repr(C)]` 与 CPython `ctypes`/C API 封箱成本。
 
 ---
 

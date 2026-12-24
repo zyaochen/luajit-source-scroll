@@ -440,7 +440,6 @@ LuaJIT 2.1 仅支持 `GCudata`（`__gc`）与 FFI `GCcdata`（`ffi.gc`）两类�
 ## 延伸阅读
 
 - **本系列衔接**：[LJT-03](./03-gctab-array-hash-brent.md)（`GCtab` 布局与 `tablepool`）、[LJT-10](./10-allocation-sinking-snapshot-exit.md)（Allocation Sinking 与 `barrier_tnew_tdup`）、[LJT-12](./12-nyis-trace-aborts-jit-tuning.md)（NYI 与分配热点）、[LJT-14](./14-lj-alloc-mmap-memory-arena.md)（`lj_alloc` 与 RSS 归还）、[LJT-19](./19-openresty-shdict-lrucache-locks.md)（`shdict` 与 `resty.lrucache`）、[LJT-22](./22-jit-v-dump-profile-systemtap-ebpf.md)（`jit.p` 采样与火焰图）。
-- **跨语言 GC 对照（兄弟书）**：[Go 源码长卷](https://zyaochen.github.io/go-source-scroll/)（Green Tea 并发三色 GC）、[Erlang 源码长卷](https://zyaochen.github.io/erlang-source-scroll/)（BEAM 每进程私有分代堆）、[Java 源码长卷](https://zyaochen.github.io/java-source-scroll/)（HotSpot G1/ZGC）、[SRE-Runtime](https://zyaochen.github.io/sre-runtime/)（多语言运行时 GC 治理）。
 
 ---
 

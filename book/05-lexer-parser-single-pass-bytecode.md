@@ -430,7 +430,6 @@ if ((flags & BCDUMP_F_FR2) != (uint32_t)ls->fr2 * BCDUMP_F_FR2) return 0;
 ## 延伸阅读
 
 - **本书前后篇目**：[LJT-03｜GCtab 混合表：数组/哈希双段、Brent 散列与 OpenResty table 扩展](./03-gctab-array-hash-brent.md)（模板表运行期克隆与 `table.clone` 哨兵交互）、[LJT-04｜Proto、闭包 Upvalue 逃逸、Metatable 缓存与协程栈帧](./04-closures-upvalues-metatables-coroutines.md)（`GCproto` 与 Upvalue 生命周期）、[LJT-06｜DynASM 汇编解释器：寄存器约定、快速分发与内建 Fast Function](./06-dynasm-assembly-interpreter.md)（汇编解释器如何零移位解码 `BCIns`）、[LJT-08｜Trace JIT 内核：Hotcount 热度触发、字节码录制与 Side Trace 树](./08-trace-jit-hotcount-recording.md)（`FORL`/`JFORL`/`IFORL` 三态改写实战）、[LJT-12｜NYI 字节码、Trace Abort 风暴、Blacklist 惩罚与 JIT 参数调优](./12-nyis-trace-aborts-jit-tuning.md)。
-- **兄弟长卷**：[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/)（CPython 3.15 多趟 AST 与 16 位栈字节码）、[《Erlang 源码长卷》](https://zyaochen.github.io/erlang-source-scroll/)（BEAM 寄存器字节码与 `.beam` 块格式）、[《Java 源码长卷》](https://zyaochen.github.io/java-source-scroll/)（JVM 栈字节码与 Classfile 校验器）、[《Nginx 运维与开发实战》](https://zyaochen.github.io/nginx-devops/)（OpenResty Worker 冷启动与代码缓存）。
 
 ---
 

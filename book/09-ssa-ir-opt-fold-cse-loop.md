@@ -33,7 +33,7 @@
 
 传统方法 JIT 与 AOT 编译器的输入是含任意分支汇合的完整函数，不得不维护复杂图结构：
 
-1. **图节点指针追逐消耗缓存带宽**：HotSpot C2 Sea-of-Nodes、LLVM `Instruction`/`Use` 链与 V8 TurboFan Zone 节点单条约 64–96 B，多遍遍历反复触发离散指针缓存未命中（详见[《Java 源码长卷》](https://zyaochen.github.io/java-source-scroll/)对 C2 分层编译的分析）。
+1. **图节点指针追逐消耗缓存带宽**：HotSpot C2 Sea-of-Nodes、LLVM `Instruction`/`Use` 链与 V8 TurboFan Zone 节点单条约 64–96 B，多遍遍历反复触发离散指针缓存未命中。
 2. **多层降级折损高层语义**：LLVM（LLVM IR → SelectionDAG → MachineIR）与 TurboFan（JS → Simplified → Machine）逐层翻译，丢失高层对象边界后别名分析成本陡增。
 3. **Trace 线性拓扑即 SSA 支配序**：LuaJIT Trace 是无汇合顺序流，分支失配走 Guard 侧退，唯一回边是末尾跳回 `IR_LOOP`。数组下标直接等价严格 SSA 拓扑序，任意操作数 `op1`/`op2` 严格小于当前 `ref` [[1]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_ir.h) [[21]](https://github.com/tarantool/tarantool/wiki/LuaJIT-SSA-IR)。因此单层统一 IR 可在同一块数组里同时携带高层表语义（`TNEW`/`HREFK`/`ALEN`）与底层机器细节（`XLOAD`/`ADDOV`/物理寄存器槽），全程零翻译。
 
@@ -418,7 +418,6 @@ end
 - **本系列后续篇**：[LJT-10｜Trace JIT 编译与机器码生成｜Allocation Sinking 分配下沉、Snapshot 快照与 Side Exit 恢复](./10-allocation-sinking-snapshot-exit.md)——承接 `lj_opt_loop()` 后的 `lj_opt_sink()`，拆解临时表如何实现循环内零堆分配。
 - **本系列后端篇**：[LJT-11｜Trace JIT 编译与机器码生成｜逆向线性扫描寄存器分配、x86-64/ARM64 汇编生成与 MCode 内存](./11-linear-scan-regalloc-mcode.md)——看汇编器如何利用尾部 `IR_PHI`、`prev`→`r|s` 原地复用与 `ADD(i, 1)` 寻址融合生成机器码。
 - **本系列容器基础**：[LJT-03｜值表示、容器与内存布局｜GCtab 混合表：数组/哈希双段、Brent 散列与 OpenResty table 扩展](./03-gctab-array-hash-brent.md)——深入理解 `IRFL_TAB_*` 与 `NEWREF` 重哈希对 `ALEN` 的影响。
-- **跨语言对照**：[《Java 源码长卷》](https://zyaochen.github.io/java-source-scroll/)（HotSpot C2 Sea-of-Nodes 图 IR 与分层编译）、[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/)（CPython 3.15 Tier 2 微操作 Trace 优化器）。
 
 ---
 
