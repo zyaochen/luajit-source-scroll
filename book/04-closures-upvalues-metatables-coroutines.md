@@ -483,7 +483,6 @@ f(); f() -- 离开 do 块后 uv 已闭合，重跑旧 Trace 写新表漏屏障
 - [LJT-05｜字节码与 DynASM 解释器｜单趟解析器、32 位定长寄存器字节码与 BCIns 编码](./05-lexer-parser-single-pass-bytecode.md)：衔接单趟无 AST 解析器如何产出字节码并由 `fs_finish` 封装为单块 `GCproto`。
 - [LJT-07｜字节码与 DynASM 解释器｜Lua/C API 虚拟栈、pcall/xpcall 错误传播与零开销异常展开](./07-lua-c-api-stack-pcall-exceptions.md)：深入 `FRAME_*` 帧回溯、`cframe` 异常展开与跨 C 边界挂起限制。
 - [LJT-13｜垃圾回收与内存分配器｜增量三色标记清除 GC、前/后向写屏障、gcstepmul 与 GC 抖动](./13-incremental-tricolor-gc-barriers.md)：细拆 `g->uvhead` 原子遍历、`lj_gc_closeuv` 写屏障与 `gc_traverse_thread` 缩栈交互。
-- [Go 源码长卷](https://zyaochen.github.io/go-source-scroll/) 与 [Erlang 源码长卷](https://zyaochen.github.io/erlang-source-scroll/)：横向对照 Go 2 KiB 可扩容 Goroutine 栈、BEAM 233 字轻进程堆栈与 LuaJIT 480 B 协程栈在指针重定位与逃逸上的取舍。
 
 ---
 

@@ -460,7 +460,6 @@ stop reason = signal SIGBUS: object-specific hardware error
 - [LJT-13｜增量三色标记清除 GC、前/后向写屏障、gcstepmul 与 GC 抖动](./13-incremental-tricolor-gc-barriers.md)：承接上层三色清扫节拍，串通对象从分配到归还 OS 全链路。
 - [LJT-17｜OpenResty Worker 单 LuaJIT VM、Nginx 阶段钩子与 ngx.ctx 隔离](./17-openresty-worker-vm-lifecycle.md) 与 [LJT-19｜ngx.shared.DICT 红黑树/LRU slab 锁与 worker 级 resty.lrucache](./19-openresty-shdict-lrucache-locks.md)：多 Worker 私有堆与共享内存 slab 协同治理。
 - [LJT-22｜jit.v / jit.dump、lj_profile 采样、OpenResty XRay/eBPF 火焰图与排障](./22-jit-v-dump-profile-systemtap-ebpf.md)：生产环境联合 `jit.p`、SystemTap 与 eBPF 定位分配热点。
-- 兄弟书对照：[《Nginx 运维与开发实战》](https://zyaochen.github.io/nginx-devops/)、[《SRE-Runtime》](https://zyaochen.github.io/sre-runtime/)、[《Go 源码长卷》](https://zyaochen.github.io/go-source-scroll/)、[《Rust 源码长卷》](https://zyaochen.github.io/rust-source-scroll/)。
 
 ---
 

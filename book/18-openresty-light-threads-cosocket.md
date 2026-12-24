@@ -358,7 +358,6 @@ PR `#2544` 合并提交 `9661d95b`（采纳 PR 分支 `b965a88` 的直接移交�
 - [LJT-19｜ngx.shared.DICT 红黑树/LRU slab 锁与 worker 级 resty.lrucache](./19-openresty-shdict-lrucache-locks.md)：看 `balancer_by_lua*` 如何零阻塞读取后台刷新的共享路由。
 - [LJT-20｜lua-resty-core FFI 化重构、ngx.re PCRE2 JIT 与零拷贝缓冲](./20-openresty-lua-resty-core-ffi.md)：了解 `resty.semaphore` 等 FFI 化原语如何压低边界开销。
 - [LJT-22｜jit.v / jit.dump、lj_profile 采样、OpenResty XRay/eBPF 火焰图与排障](./22-jit-v-dump-profile-systemtap-ebpf.md)：掌握 Worker 阻塞与 off-CPU 火焰图诊断手法。
-- 兄弟书对照：[《Nginx 运维与开发实战》](https://zyaochen.github.io/nginx-devops/)、[《Go 源码长卷》](https://zyaochen.github.io/go-source-scroll/)、[《Rust 源码长卷》](https://zyaochen.github.io/rust-source-scroll/)、[《Erlang 源码长卷》](https://zyaochen.github.io/erlang-source-scroll/)、[《SRE-Runtime》](https://zyaochen.github.io/sre-runtime/)。
 
 ---
 

@@ -388,7 +388,6 @@ _, err = handle.endpoint_dict:safe_set(endpoint_key, endpoint_content)
 
 - **本系列联动**：Worker 单 VM 模型见 [LJT-17](./17-openresty-worker-vm-lifecycle.md)；轻线程与 `ngx.sleep` 调度见 [LJT-18](./18-openresty-light-threads-cosocket.md)；`lua-resty-core` FFI 与 `str_buf_size` 复用缓冲见 [LJT-20](./20-openresty-lua-resty-core-ffi.md)；`openresty/luajit2` 表扩展与网关热路径见 [LJT-21](./21-openresty-luajit2-extensions-kong-apisix.md)；混合栈剖析 `ngx_shmtx_lock` 热点见 [LJT-22](./22-jit-v-dump-profile-systemtap-ebpf.md)。
 - **LuaJIT 底层基座**：`GCstr` 驻留与 `string.buffer` 见 [LJT-02](./02-gcstr-interning-hash-buffer.md)；`GCtab` 墓碑与重哈希见 [LJT-03](./03-gctab-array-hash-brent.md)；增量 GC 抖动见 [LJT-13](./13-incremental-tricolor-gc-barriers.md)；GC64 突破低 2 GiB 限制见 [LJT-14](./14-lj-alloc-mmap-memory-arena.md)。
-- **兄弟书扩展**：Nginx 1.31.10 `ngx_slab` 与共享区底层见 [Nginx 运维与开发实战（nginx-devops）](https://zyaochen.github.io/nginx-devops/)；跨语言锁争用与容器水位治理见 [SRE-Runtime](https://zyaochen.github.io/sre-runtime/)。
 
 ---
 

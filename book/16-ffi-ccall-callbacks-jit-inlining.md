@@ -408,7 +408,6 @@ lua_State * LJ_FASTCALL lj_ccallback_enter(CTState *cts, void *cf)
 - [LJT-11｜逆向线性扫描寄存器分配、x86-64/ARM64 汇编生成与 MCode 内存](./11-linear-scan-regalloc-mcode.md)：理解 `jmprel_ok` 跳距探测、Register Hint 与 W^X 权限切换。
 - [LJT-12｜NYI 字节码、Trace Abort 风暴、Blacklist 惩罚与 JIT 参数调优](./12-nyis-trace-aborts-jit-tuning.md)：对照完整 `LJ_TRERR_*` 中止原因表与 `jit.v` 诊断手法。
 - [LJT-20｜lua-resty-core FFI 化重构、ngx.re PCRE2 JIT 与零拷贝缓冲](./20-openresty-lua-resty-core-ffi.md)：看 OpenResty 如何借 `IR_CALLXS` 将 `ngx.*` 全链路 JIT 化。
-- 兄弟书对照：[《Nginx 运维与开发实战》](https://zyaochen.github.io/nginx-devops/)、[《Rust 源码长卷》](https://zyaochen.github.io/rust-source-scroll/)、[《Go 源码长卷》](https://zyaochen.github.io/go-source-scroll/)、[《Python 源码长卷》](https://zyaochen.github.io/python-source-scroll/)、[《SRE-Runtime》](https://zyaochen.github.io/sre-runtime/)。
 
 ---
 
