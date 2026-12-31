@@ -346,7 +346,7 @@ jmp ->cont_nop
 
 ### 5.1 【公开事故】LuaJIT `#622`（2020）：Trace Stitching 成环与 `lj_asm_patchexit` 误补 GC 出口致无界内存泄漏
 
-2020 年 9 月，`LuaJIT/LuaJIT#622` 报告了一起二十余行纯 Lua 即可复现的无界内存暴涨故障：死循环反复递归深拷贝单字段小表 `{F = function() end}`，内部用 `pairs` 与 `table.insert`/`table.remove` [[25]](https://github.com/LuaJIT/LuaJIT/issues/622)。
+2020 年 9 月，`LuaJIT/LuaJIT#622` 报告了一起二十余行纯 Lua 即可复现的无界内存激增故障：死循环反复递归深拷贝单字段小表 `{F = function() end}`，内部用 `pairs` 与 `table.insert`/`table.remove` [[25]](https://github.com/LuaJIT/LuaJIT/issues/622)。
 
 - **现象对比**：标准 Lua 5.1、LuaJIT 2.0.5 与 `luajit -joff` 内存稳定在 0.032–0.066 MiB；开启 LuaJIT 2.1 JIT 后内存飙升至 192 MiB 以上直至 `PANIC: not enough memory`，且仅生成寥寥数条 Trace、无全局变量泄漏。
 - **根因（Mike Pall 剖析）**：`table.insert`/`table.remove` 触发 Trace Stitching 使多条 Trace 在机器码层首尾成环；带分配的 Trace 照常调用 `lj_gc_step_jit` 推进增量标记，但原子阶段 `GCSatomic` 无法在机器码内同步未物化对象，`asm_gc_check` 在返回值非零时故意从 exit 0 退回解释器。由于 exit 0 同时是头部常规守卫出口，常规退出满 10 次生成一条不回解释器的 Side Trace 后，旧版 `lj_asm_patchexit` 把跳往 exit 0 的全部条件跳转——连同 `asm_gc_check` 的 `jnz`——一并改嫁给了 Side Trace，导致 GC 永远卡死在 `GCSatomic` 门前无法回收临时表。

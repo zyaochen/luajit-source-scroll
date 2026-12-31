@@ -58,7 +58,7 @@
   ],
   "sticky_notes": [
     {
-      "title": "第一铁律",
+      "title": "第一准则",
       "text": "热点只读对象进 Worker L1，共享字典只做 L2 慢路径、原子计数与互斥锁。",
       "tone": "green"
     },

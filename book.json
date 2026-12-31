@@ -1,8 +1,8 @@
 {
   "title": "LuaJIT 源码长卷",
-  "repo": "zyaochen/luajit-source-scroll",
+  "repo": "luajit-source-scroll",
   "github_user": "zyaochen",
-  "author": "chenziyao",
+  "author": "zyaochen",
   "description": "按「机制 → 源码 → 演进」三步讲清 LuaJIT 2.1（v2.1 / openresty-luajit2）与 OpenResty 运行时的手绘读本",
   "prefix": "LJT",
   "stages": [

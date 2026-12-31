@@ -191,7 +191,7 @@ LUA_API void lua_resetthread(lua_State *L, lua_State *th)
   th->cframe = NULL;
   st = tvref(th->stack);
   if (st != NULL) {
-    lj_state_relimitstack(th);               /* 先收缩曾暴涨的栈回安全水位 */
+    lj_state_relimitstack(th);               /* 先收缩曾扩张的栈回安全水位 */
     stend = st + th->stacksize;
     st += 1 + LJ_FR2;                        /* 保留空栈 dummy 帧槽，定位新 base/top */
     th->base = th->top = st;

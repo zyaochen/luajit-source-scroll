@@ -49,7 +49,7 @@
   ],
   "sticky_notes": [
     {
-      "title": "设计铁律：NLF 选区",
+      "title": "设计准则：NLF 选区",
       "text": "仅循环回边与定参函数头可启Root Trace；普通if分支绝不另起炉灶，先保热环纯净。",
       "tone": "blue"
     },

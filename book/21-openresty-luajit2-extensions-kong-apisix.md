@@ -324,11 +324,11 @@ end
 
 ### 4.1 哪些负载留在 LuaJIT 依然极具性价比，哪些负载适合下沉
 
-LuaJIT 2.1 + OpenResty 的稳固优势区集中在三类负载：声明式插件编排（鉴权、灰度、头改写、限流计费）、免编译重启的动态策略与脚本热更，以及 Nginx 成熟的协议栈。其四个结构性天花板同样客观：多进程连接池与共享内存碎片；非移动式增量 GC 与 C↔Lua 串拷贝税（读每个 HTTP 头都要拷入 LuaJIT 堆驻留 `GCstr` 再由 GC 回收 [[30]](https://blog.cloudflare.com/how-we-built-pingora-the-proxy-that-connects-cloudflare-to-the-internet/)，参见 [LJT-13](./13-incremental-tricolor-gc-barriers.md)）；Trace JIT 悬崖（单处 `BC_FNEW` 曾致 Kong 3.6 跌约 10% RPS，见 [LJT-12](./12-nyis-trace-aborts-jit-tuning.md)）；以及密码学、压缩、复杂表达式与二进制解析等重 CPU 内核不及 C/Rust。
+LuaJIT 2.1 + OpenResty 的稳固优势区集中在三类负载：声明式插件编排（鉴权、灰度、头改写、限流计费）、免编译重启的动态策略与脚本热更，以及 Nginx 成熟的协议栈。其四个结构性局限同样客观：多进程连接池与共享内存碎片；非移动式增量 GC 与 C↔Lua 串拷贝税（读每个 HTTP 头都要拷入 LuaJIT 堆驻留 `GCstr` 再由 GC 回收 [[30]](https://blog.cloudflare.com/how-we-built-pingora-the-proxy-that-connects-cloudflare-to-the-internet/)，参见 [LJT-13](./13-incremental-tricolor-gc-barriers.md)）；Trace JIT 悬崖（单处 `BC_FNEW` 曾致 Kong 3.6 跌约 10% RPS，见 [LJT-12](./12-nyis-trace-aborts-jit-tuning.md)）；以及密码学、压缩、复杂表达式与二进制解析等重 CPU 内核不及 C/Rust。
 
 ### 4.2 混合演进（Kong `atc-router`）与原生重构（Cloudflare Pingora）的量化对照
 
-业界针对上述天花板形成了两条均经大规模验证的演进路线：
+业界针对上述局限形成了两条均经大规模验证的演进路线：
 
 - **路线 A：混合演进——「LuaJIT 胶水 + C/Rust FFI 热内核」**。APISIX（`lua-resty-radixtree`）与 Kong 3.x（`Kong/atc-router`）保留存量插件与运维基建，只将路由、IP CIDR、TLS 解析等热点下沉为 C/Rust 共享库（Kong 仅换路由器即将万级重载 P99 从 1.5 s 压至 0.1 s [[29]](https://konghq.com/blog/product-releases/kong-gateway-3-0)）。但跨 FFI 打包 `CValue` 仍有封箱税，且原生微优化也会回归：`atc-router` `v1.7.0`（2024-11）合入 PR `#246` 将嵌套 `Box` 改为线性 `CirProgram`，集成进 Kong 后却出现性能回归，Kong 先经 `Kong/kong#13950` 回滚，待 `atc-router` PR `#284` 撤回发 `v1.7.1` 才重入。
 - **路线 B：多线程原生重构——Cloudflare Pingora**。面对日均超 1 trillion 请求的边缘网络，Cloudflare 以 Rust + Tokio 重写核心代理 Pingora（2024 年开源），按 2022 年同等生产流量实测 [[30]](https://blog.cloudflare.com/how-we-built-pingora-the-proxy-that-connects-cloudflare-to-the-internet/)：

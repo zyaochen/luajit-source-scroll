@@ -156,7 +156,7 @@ static LJ_AINLINE int ir_sideeff(IRIns *ir)
 - 搜索出的最短奇数模数 `sz = 1,001`，生成 `fold_hash[1002]`（多留 1 槽接纳 `h = 1,000` 的 `h+1` 探测），体积仅 4,008 B，负载因子 37.92%，哈希式为 `lj_rol(lj_rol(k, 21) - k, 14) % 1001`；
 - 加上 LP64 下 `fold_func[160]` 函数指针表（1,280 B），整套 FOLD 静态表仅占 5,288 B（5.16 KiB），稳居 L1d 缓存。
 
-### 2.2 `lj_opt_fold` 四阶通配状态机、三条铁律与无符号除法折叠教训
+### 2.2 `lj_opt_fold` 四阶通配状态机、三条约束与无符号除法折叠教训
 
 运行时 `lj_opt_fold()`（`src/lj_opt_fold.c:2537-2609`）按四步流程运转 [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_opt_fold.c)：
 
@@ -169,9 +169,9 @@ static LJ_AINLINE int ir_sideeff(IRIns *ir)
 
 `src/lj_opt_fold.c:95-133` 写明了维护这 380 条规则的三条硬不变量：
 
-- **铁律一：保持目的类型**：整型规则统一用 `INTFOLD()` / `INT64FOLD()`，浮点统一用 `lj_ir_knum()`，不调用可能跨类型返回的 `lj_ir_knumint()`。
-- **铁律二：遵守 `PHIBARRIER` 与 `gcstep_barrier`**：在循环剥离重放期间，若 `fleft` 或 `fright` 带有 `IRT_ISPHI`，改写操作数绕过它直接引用 `fleft->op1` 会凭空拉出跨循环边界的新依赖并衍生多余 `PHI`，因此重写规则先执行 `PHIBARRIER(ir)`。写屏障 `TBAR`/`OBAR` 与跨协程 `UREFO` 不能跨越增量 GC 步进做 CSE，由 `gcstep_barrier(J, ref)` 检查 `ref < J->chain[IR_LOOP]` 且 Trace 内存在 9 类堆分配之一来阻断 [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_opt_fold.c)。
-- **铁律三：规则集单调收敛**：常规规则只做强度削减（如 `i * 2 -> ADDOV(i, i)`、`(i + k1) + k2 -> i + (k1 + k2)`）；规范化规则如交换律 `comm_swap()`（`lj_opt_fold.c:1964-1977`）严格单向——仅在 `fins->op1 < fins->op2` 时交换，将较小引用（含 `< REF_BIAS` 的常量）统一右置，从而省去对称规则、提升 CSE 命中率并让后端拿到右置立即数。
+- **约束一：保持目的类型**：整型规则统一用 `INTFOLD()` / `INT64FOLD()`，浮点统一用 `lj_ir_knum()`，不调用可能跨类型返回的 `lj_ir_knumint()`。
+- **约束二：遵守 `PHIBARRIER` 与 `gcstep_barrier`**：在循环剥离重放期间，若 `fleft` 或 `fright` 带有 `IRT_ISPHI`，改写操作数绕过它直接引用 `fleft->op1` 会凭空拉出跨循环边界的新依赖并衍生多余 `PHI`，因此重写规则先执行 `PHIBARRIER(ir)`。写屏障 `TBAR`/`OBAR` 与跨协程 `UREFO` 不能跨越增量 GC 步进做 CSE，由 `gcstep_barrier(J, ref)` 检查 `ref < J->chain[IR_LOOP]` 且 Trace 内存在 9 类堆分配之一来阻断 [[4]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_opt_fold.c)。
+- **约束三：规则集单调收敛**：常规规则只做强度削减（如 `i * 2 -> ADDOV(i, i)`、`(i + k1) + k2 -> i + (k1 + k2)`）；规范化规则如交换律 `comm_swap()`（`lj_opt_fold.c:1964-1977`）严格单向——仅在 `fins->op1 < fins->op2` 时交换，将较小引用（含 `< REF_BIAS` 的常量）统一右置，从而省去对称规则、提升 CSE 命中率并让后端拿到右置立即数。
 
 即便规则集高度成熟，类型边界仍会露出缝隙。2026 年 8 月报告的 `LuaJIT#1499` 即为活例 [[30]](https://github.com/LuaJIT/LuaJIT/issues/1499)：一段 FFI `uint64_t` 恢复除法循环在 `-O3` 下产出错误商，加上 `-O-fwd` 后立即恢复正常。根因在于 `FWD` 透传循环变量后命中了 `simplify_nummuldiv_negneg` 规则（`(-a) / (-b) ==> a / b`）——这条代数恒等式对浮点与有符号整数成立，对无符号 32/64 位整数（`IRT_U32`/`IRT_U64`）却完全失效，因为无符号二补码取反 `0 - x` 会将小数值翻成接近 $`2^{64}`$ 的大正数再做无符号除法。上游 commit `5ed524c09f` 在该规则入口补入 `if (fins->o == IR_DIV && (irt_isu32(fins->t) || irt_isu64(fins->t))) return NEXTFOLD`，修复了这起由 `FWD` 诱发的 `FOLD` 语义越界。
 

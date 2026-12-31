@@ -1,6 +1,6 @@
 # LJT-22｜OpenResty 生产运行时与线上诊断｜jit.v / jit.dump、lj_profile 采样、OpenResty XRay/eBPF 火焰图与排障
 
-> 读懂虚拟机内存布局、编译流水线与 OpenResty 调度机制之后，生产现场仍横亘着一道硬壁垒：单核 Worker 突然打满 CPU、P99 尾延迟暴涨、RSS 缓慢爬升或进程留下 Core Dump 时，原生 `perf record` 看到的 JIT 机器码几乎全是 `[unknown]`，盲开 `jit.dump` 又可能把吃紧的 Worker 直接拖垮。作为《LuaJIT 源码长卷》收官正文，本篇依次拆解 `lj_vmevent` 编译器事件通道、`lj_profile` 异步信号安全点采样器、SystemTap / eBPF / OpenResty XRay 进程外混合栈火焰图，以及 `lj_gdbjit` 与 `luajit21.py` 离线 Core Dump 验尸术，最终把全书二十二卷收束为一套「从线上症候到第一条诊断命令」的生产故障决策矩阵。
+> 读懂虚拟机内存布局、编译流水线与 OpenResty 调度机制之后，生产现场仍横亘着一道硬壁垒：单核 Worker 突然打满 CPU、P99 尾延迟突刺、RSS 缓慢爬升或进程留下 Core Dump 时，原生 `perf record` 看到的 JIT 机器码几乎全是 `[unknown]`，盲开 `jit.dump` 又可能把吃紧的 Worker 直接拖垮。作为《LuaJIT 源码长卷》收官正文，本篇依次拆解 `lj_vmevent` 编译器事件通道、`lj_profile` 异步信号安全点采样器、SystemTap / eBPF / OpenResty XRay 进程外混合栈火焰图，以及 `lj_gdbjit` 与 `luajit21.py` 离线 Core Dump 验尸术，最终把全书二十二卷收束为一套「从线上症候到第一条诊断命令」的生产故障决策矩阵。
 
 ## 导读 · 先给结论
 
@@ -116,7 +116,7 @@ typedef enum {
 
 `jit.v` 与 `jit.dump` 只展示「怎么编译」，不展示「算力花在哪」。LuaJIT 2.1 内置统计采样剖析器 `lj_profile`（C API `luaJIT_profile_*`、Lua 模块 `jit.profile` 与前端 `jit.p` / `-jp`）[[20]](https://luajit.org/ext_profiler.html)，以极低开销统计热点函数与虚拟机状态占比。
 
-### 2.1 三平台定时后端、静态单例与异步信号安全铁律
+### 2.1 三平台定时后端、静态单例与异步信号安全约束
 
 翻阅本地源码，`LuaJIT/src/lj_arch.h:631-644` 与 `src/lj_profile.c:187-314` 将三套 OS 定时后端直接内聚在单一文件中（标准上游与 `openresty/luajit2` 均无独立的 `lj_profile_timer.c`）[[8]](https://github.com/LuaJIT/LuaJIT/blob/b82d612fe6/src/lj_profile.c)：
 
@@ -280,7 +280,7 @@ gdb -q /usr/local/openresty/nginx/sbin/nginx /var/cores/core.18422
 | 4. 502 / 超时 / Worker 假死 | 立即抓 30 s Off-CPU 火焰图 + 查 Nginx `error.log` 定时器与连接池日志 | 堵在同步系统调用、`epoll_wait` 还是锁 | 同步 `io.open`/`os.execute`/阻塞 C 库或 DNS 锁死单线程事件循环（[LJT-18](./18-openresty-light-threads-cosocket.md)）；Cosocket 漏 `setkeepalive`、`socket busy` 或连接池失配（[LJT-18](./18-openresty-light-threads-cosocket.md)）；`lua_max_running_timers` 饱和或内部重定向清零 `ngx.ctx`（[LJT-17](./17-openresty-worker-vm-lifecycle.md)） |
 | 5. SIGSEGV / Core Dump | `gdb` 加载 `luajit21.py` 依次执行 `bt` → `lvmst` → `lbt` → `ltracebymcode $rip` → `ltracelogs` | `lvmst` 为非负 Trace 编号还是负 VM 态 | 非负 Trace 态：IR 优化/DSE 误删、下沉快照越界或 FFI 对齐/ABI 错位（[LJT-09](./09-ssa-ir-opt-fold-cse-loop.md)、[LJT-10](./10-allocation-sinking-snapshot-exit.md)、[LJT-15](./15-ffi-ctype-cdata-cparser.md)、[LJT-16](./16-ffi-ccall-callbacks-jit-inlining.md)）；负态：Upvalue 逃逸、GC 写屏障破坏、DWARF 异常展开损坏或轻线程并发覆写 `downstream`（[LJT-04](./04-closures-upvalues-metatables-coroutines.md)、[LJT-06](./06-dynasm-assembly-interpreter.md)、[LJT-07](./07-lua-c-api-stack-pcall-exceptions.md)、[LJT-13](./13-incremental-tricolor-gc-barriers.md)、[LJT-18](./18-openresty-light-threads-cosocket.md)） |
 
-实操守两条纪律可绕开多数弯路：其一，先判「On-CPU 还是 Off-CPU」再选工具——CPU 未满却尾延迟暴涨，直接从 Off-CPU 火焰图切入；其二，坚守「进程外零侵入定全局 → 单机灰度进程内 `jit.v` 抓 Abort → 离线复现 `jit.dump=+rs` 看 IR」的三级递进，把观测者效应关在笼子里。
+实操守两条纪律可绕开多数弯路：其一，先判「On-CPU 还是 Off-CPU」再选工具——CPU 未满却尾延迟飙升，直接从 Off-CPU 火焰图切入；其二，坚守「进程外零侵入定全局 → 单机灰度进程内 `jit.v` 抓 Abort → 离线复现 `jit.dump=+rs` 看 IR」的三级递进，把观测者效应关在笼子里。
 
 ---
 
