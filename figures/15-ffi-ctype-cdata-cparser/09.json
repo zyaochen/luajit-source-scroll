@@ -53,7 +53,7 @@
       "cells": [
         "5,000 req/s 动态拼匿名 cdef + 1M pkt/s 解释器 uint64_t 运算",
         "每次请求漏 4 CType；非下沉 uint64_t 每运算配 32 B chunk",
-        "3.25 s 打爆 65,000 槽；热路径产出 91.55 MiB/s GC 抖动",
+        "3.25 s 耗尽 65,000 槽；热路径产出 91.55 MiB/s GC 抖动",
         "移出 cdef 至 init 期；确保循环无 NYI 让 IR_CNEWI 标记 RID_SINK"
       ]
     }

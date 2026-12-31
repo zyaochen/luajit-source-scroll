@@ -411,7 +411,7 @@ LJFOLDF(fload_cdata_ptr_int64_cnew)
 
 ### 5.1 【公开事故】OpenResty / Kong 生态（LuaJIT#676）：裸函数 typedef 逐次漏槽耗尽 65,536 类型上限
 
-2021 年 3 月，`fffonion` 在 `LuaJIT#676` 报告了一段已显式 `pp:free()` 却仍打爆类型表的最小复现 [[24]](https://github.com/LuaJIT/LuaJIT/issues/676)：
+2021 年 3 月，`fffonion` 在 `LuaJIT#676` 报告了一段已显式 `pp:free()` 却仍耗尽类型表的最小复现 [[24]](https://github.com/LuaJIT/LuaJIT/issues/676)：
 
 ```lua
 local ffi = require("ffi")

@@ -19,7 +19,7 @@
       "badge": "无界OOM",
       "tone": "red",
       "cells": [
-        "纯Lua表拷贝循环内存由0.04 MiB无界暴涨至192 MiB+直至PANIC OOM",
+        "纯Lua表拷贝循环内存由0.04 MiB无界增长至192 MiB+直至PANIC OOM",
         "Trace Stitching成环，exit 0（GC原子检查出口）被嫁接进无退出侧枝，卡死GCSatomic",
         "lj_asm_x86.h:3153-3160增pgc、lj_asm_arm64.h:2076查ARM64_NOPATCH_GC_CHECK，禁补GC出口"
       ]

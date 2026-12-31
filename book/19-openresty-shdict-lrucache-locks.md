@@ -9,7 +9,7 @@
 对照 `lua-nginx-module` `v0.10.31`（commit `4b21d8f5fd`）、`nginx` `release-1.31.10`、`lua-resty-core` `v0.1.32`、`lua-resty-lrucache` `v0.15`、`lua-resty-lock` `v0.10`、`lua-resty-mlcache` 2.8.0 源码及 `calc/19.py` 复算结果，核心结论如下：
 
 - **68 B 侵入式节点头叠加 2 的幂 Slab 造就三条容量悬崖**：LP64 下 `ngx_rbtree_node_t` 截至 `color` 占 32 B，`ngx_http_lua_shdict_node_t` 截至 `data` 占 36 B，合计 68 B 固定头；1 B 键配 8 B 浮点值（77 B）即落入 128 B 槽（浪费 39.84%）。越过 128 B、2,048 B、4,096 B 时多 1 B 便令占用翻倍；4,000 B 策略加 32 B 键达 4,100 B，被迫申请 8,192 B 双连续页（浪费 49.95%）。混存大小对象会在剩 18.0 MiB 零散单页时仍报 `no memory`，而 `free_space()` 仅返 `shpool->pfree * 4096`，无法感知页连续性。
-- **全区仅一把 `shpool->mutex` 串行保护，读写与全扫共撞单核天花板**：`ngx_shmtx_lock` 默认 `spin = 2048` 经历 11 轮 2,047 次 `PAUSE`，Skylake+ 上先耗约 81.9 us 再进 `sem_wait()`；临界区 2.0 us 即把全节点总吞吐封顶在 500,000 ops/s。热路径调用 `get_keys(0)` 在单锁内做 `O(2n)` 扫描并逐键驻留 Lua 字符串，50,000 键持锁约 10.0 ms，80,000 req/s 网关单次抓取阻塞约 800 个请求；读超 4,096 B 默认 `str_buf_size` 的值还会在锁内触发 C `malloc()`。
+- **全区仅一把 `shpool->mutex` 串行保护，读写与全扫共撞单核上限**：`ngx_shmtx_lock` 默认 `spin = 2048` 经历 11 轮 2,047 次 `PAUSE`，Skylake+ 上先耗约 81.9 us 再进 `sem_wait()`；临界区 2.0 us 即把全节点总吞吐封顶在 500,000 ops/s。热路径调用 `get_keys(0)` 在单锁内做 `O(2n)` 扫描并逐键驻留 Lua 字符串，50,000 键持锁约 10.0 ms，80,000 req/s 网关单次抓取阻塞约 800 个请求；读超 4,096 B 默认 `str_buf_size` 的值还会在锁内触发 C `malloc()`。
 - **Worker 级 `resty.lrucache` 换取零锁热读，`pureffi` 消除哈希墓碑并省半数元数据**：标准版用 32 B FFI 节点配 3 张 Lua 哈希表，10,000 槽元数据占 1,464.8 KiB（150.0 B/条），淘汰写 `nil` 留墓碑；`pureffi` 用 40 B FFI 节点、桶数组与 2 张纯数组物理删除，10,000 槽仅占 675.1 KiB（69.1 B/条，省 2.17 倍），但仅限字符串键。两者均按 Worker 数复制：16 Worker 各存 10,000 条 1 KiB 对象共占 179.14 MiB，为单份 `shdict`（19.53 MiB）的 9.17 倍。
 - **三级缓存加非阻塞锁收敛千路回源，高核广播迁向 UNIX Socket**：100,000 req/s 读 4 KiB JSON 时，纯 `shdict` 需 100,000 次锁/s 与 390.6 MiB/s GCstr 拷贝；前置 99.5% 命中率 L1 后锁降 200 倍至 500 次/s、拷贝压至 1.95 MiB/s。`lua-resty-lock` 以 `shdict:add()` 加 `ngx.sleep` 指数退避（5 s 超时 18 次探锁，较 1 ms 轮询少 277.8 倍）把 1,000 路回源压成 1 次，并在 `c99d6d78` 引入唯一令牌与 `compare_expire` 防止过期持锁者误删后继锁。36 核高频事件广播下，Kong 切至 UNIX Socket 后 RPS 升 54.0%、P99 降 28.1%。
 - **线上事故聚焦锁争用、双键写序竞态、IPC 空洞与 C 层并发缺陷**：除 Kong 36 核锁争用、APISIX 双键 `#version` 写序致单 Worker 僵死超 5.5 小时与 `mlcache` IPC 空洞拖慢恢复 100 倍（`#130`）外，`v0.10.31` 源码亦存在 `shdict:incr()` 先插树再拷键致 CRC32 碰撞幽灵键（`#2571` / PR `#2573`）与 List 解锁后读 `sd->value_len`（PR `#2556`）两类隐患。
@@ -152,7 +152,7 @@ $$N_{\text{pages}} = \left\lfloor \frac{67{,}108{,}864 - 696}{4{,}096 + 24} \rig
 
 ## 2. `ngx_shmtx_t` 全局互斥锁争用、全量键扫描冻结与拷贝序列化开销
 
-共享内存的并发访问由 `ngx_slab_pool_t` 头部唯一一把互斥锁 `shpool->mutex` 串行化，它决定了跨进程读写的绝对吞吐天花板与长临界区爆炸半径 [[8]](https://github.com/nginx/nginx/blob/release-1.31.10/src/core/ngx_shmtx.h) [[9]](https://github.com/nginx/nginx/blob/release-1.31.10/src/core/ngx_shmtx.c)。
+共享内存的并发访问由 `ngx_slab_pool_t` 头部唯一一把互斥锁 `shpool->mutex` 串行化，它决定了跨进程读写的绝对吞吐上限与长临界区爆炸半径 [[8]](https://github.com/nginx/nginx/blob/release-1.31.10/src/core/ngx_shmtx.h) [[9]](https://github.com/nginx/nginx/blob/release-1.31.10/src/core/ngx_shmtx.c)。
 
 ### 2.1 `ngx_shmtx_lock` 两阶段退避、临界区封顶与读写锁取舍
 

@@ -18,7 +18,7 @@
 
 | 章节 | 核心问题 | 关键源码 | 配图 |
 |---|---|---|---|
-| 第 1 章 | C 解释器的编译器天花板、DynASM + `buildvm` 流水线与冷热分区 | `dynasm.lua`、`buildvm.c`、`buildvm_asm.c`、`lvm.c` | `fig-02` |
+| 第 1 章 | C 解释器的编译器上限、DynASM + `buildvm` 流水线与冷热分区 | `dynasm.lua`、`buildvm.c`、`buildvm_asm.c`、`lvm.c` | `fig-02` |
 | 第 2 章 | x86-64（POSIX/Win64）与 ARM64 固定寄存器契约及核心字节码拆解 | `vm_x64.dasc`、`vm_arm64.dasc`、`lj_arch.h` | `fig-03`、`fig-04` |
 | 第 3 章 | `GG_State` 内存剖面、直接线程化分发流水与 `lj_dispatch_update` 状态机 | `lj_dispatch.h`、`lj_dispatch.c`、`vm_arm.dasc`、`vm_ppc.dasc` | `fig-05`、`fig-06`、`fig-07` |
 | 第 4 章 | 标准库四级分发、57 条汇编 Fast Function 与 `lj_ffh_*` 慢路径协议 | `lj_ff.h`、`lj_lib.h`、`lj_lib.c`、`buildvm_lib.c`、`lib_math.c`、`lib_table.c` | `fig-08` |
@@ -31,7 +31,7 @@
 
 2010 年 3 月，Mike Pall 在 `lua-l` 邮件列表公布了关闭 JIT 后的实测数据：仅凭纯解释器，LuaJIT 2.0 就在 Computer Language Benchmarks Game 的 8 项测试中于 6 项跑赢了当时已带 JIT 的 Google V8（在 `k-nucleotide` 与 `pidigits` 上分别快 2.78 倍与 2.39 倍）[[22]](http://lua-users.org/lists/lua-l/2010-03/msg00305.html)。现代 C/C++ 优化编译器在常规代码上早已胜过人类手写汇编，唯独在字节码解释器主循环上频频失手。
 
-### 1.1 C `switch` 菱形控制流与 Computed `goto` 的编译器天花板
+### 1.1 C `switch` 菱形控制流与 Computed `goto` 的编译器上限
 
 标准 PUC-Rio Lua 5.1 的解释器全部塞在 `src/lvm.c` 的 `luaV_execute()` 函数中 [[21]](https://www.lua.org/source/5.1/lvm.c.html)。每条字节码先过循环顶部的钩子判断（`L->hookmask & (LUA_MASKLINE|LUA_MASKCOUNT)`），再经 `switch (GET_OPCODE(i))` 跳转。以 `OP_ADD` 为例，`RKB(i)`/`RKC(i)` 需按位掩码分支区分寄存器与常量，慢路径再用 `Protect()` 宏写回 `L->savedpc`、调用元方法并重载 `base`，最后 `continue` 回到循环头。
 

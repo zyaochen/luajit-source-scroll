@@ -87,7 +87,7 @@
 <text x="478.2" y="457.0" font-size="12.2" fill="#2B2D42">每次请求漏 4 CType；非下沉 uint64_t</text>
 <text x="478.2" y="475.0" font-size="12.2" fill="#2B2D42">每运算配 32 B chunk</text>
 <path d="M 744.0 441.8 C 743.6 463.8, 744.4 486.2, 743.8 507.8" fill="none" stroke="#E5DFD3" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round" opacity="1.0"/>
-<text x="753.7" y="457.0" font-size="12.2" fill="#2B2D42">3.25 s 打爆 65,000 槽；热路</text>
+<text x="753.7" y="457.0" font-size="12.2" fill="#2B2D42">3.25 s 耗尽 65,000 槽；热路</text>
 <text x="753.7" y="475.0" font-size="12.2" fill="#2B2D42">径产出 91.55 MiB/s GC 抖动</text>
 <path d="M 956.1 441.8 C 955.8 463.8, 955.1 486.2, 955.4 508.0" fill="none" stroke="#E5DFD3" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round" opacity="1.0"/>
 <text x="965.7" y="457.0" font-size="12.2" fill="#2B2D42">移出 cdef 至 init 期；确保循环无</text>

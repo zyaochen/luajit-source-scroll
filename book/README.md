@@ -10,7 +10,7 @@
 
 LuaJIT 2.1 在动态脚本虚拟机历史上近乎异类：核心代码库只有数万行 C 与 DynASM 汇编，却靠 64 位 NaN 装箱、手写寄存器虚拟机、线性双向 SSA IR Trace JIT、Allocation Sinking 与零封箱 FFI，在边缘网关与嵌入式脚本领域长期保持着接近手写 C 的热路径吞吐。而当 OpenResty 将这台虚拟机嵌入 Nginx 单线程非阻塞事件循环后，又演化出一套极具特色的云原生网关运行时：每 Worker 单一 LuaJIT VM、轻线程 + Cosocket 全双工 epoll、跨进程 `shdict` slab + 进程内 `resty.lrucache`、`lua-resty-core` FFI 化重构与 `jit.p`/SystemTap/eBPF 混合态剖析。全书按「机制 → 源码 → 演进」三步串起一条完整源码长卷：
 
-- **机制**：每个抽象在虚拟机运行时与事件循环里的精确语义、不变量和失效边界，配最小反例与可复算的字节/时延/吞吐算例。
+- **机制**：每个抽象在虚拟机运行时与事件循环里的精确语义、不变量和失效边界，配最小反例与可直接手算核对的字节/时延/吞吐算例。
 - **源码**：直接锚定三座上游仓库的一手源码——`LuaJIT/LuaJIT` `v2.1`（commit `b82d612fe6`，2026-11-28）、`openresty/luajit2`（tag `v2.1-20261117`，commit `2769af8852`）与 `openresty/lua-nginx-module`（tag `v0.10.31`，commit `4b21d8f5fd`）的真实文件路径、结构体偏移、宏常量与默认参数。
 - **演进**：从 Lua 5.1 / LuaJIT 1.x → 2.0 → 2.1 GC64 → OpenResty 1.15/1.25/1.27 PCRE2 与 2026 年滚动分支的替换史，结合 66 起公开工程事故与 GitHub Issue/PR/CVE 复盘标出真实边界。
 
@@ -20,7 +20,7 @@ LuaJIT 2.1 在动态脚本虚拟机历史上近乎异类：核心代码库只有
 - Yichun Zhang（章亦春）《OpenResty Best Practices》与 `openresty/lua-nginx-module` 参考手册
 - 三座上游仓库一手源码注释及提交历史（`LuaJIT/LuaJIT`、`openresty/luajit2`、`openresty/lua-nginx-module`）
 
-全书规模：22 篇正文 + 1 篇总览索引、199 张手绘 SVG（每篇 9 张 + 本篇总览 1 张）、66 起公开事故、22 份纯标准库可复算 Python 算例脚本、680 条一手引用。全书已按篇完成独立事实核查与 108 项源码/图数回填。
+全书规模：22 篇正文 + 1 篇总览索引、199 张手绘 SVG（每篇 9 张 + 本篇总览 1 张）、66 起公开事故、680 条一手引用，另在仓库 `probes/` 提供 6 条单命令机制探针。全书已按篇完成独立事实核查与 108 项源码/图数回填。
 
 ## 阅读路线（三种入口）
 
@@ -57,7 +57,7 @@ LuaJIT 2.1 在动态脚本虚拟机历史上近乎异类：核心代码库只有
 | 热循环不进 JIT、`NYI: bytecode` / `stitch` / `TRACE flush` 风暴、`maxtrace`/`maxmcode` 怎么调、Allocation Sinking 为什么失效或 MCode 跳距围困？ | [LJT-08](./08-trace-jit-hotcount-recording.md)、[LJT-09](./09-ssa-ir-opt-fold-cse-loop.md)、[LJT-10](./10-allocation-sinking-snapshot-exit.md)、[LJT-11](./11-linear-scan-regalloc-mcode.md)、[LJT-12](./12-nyis-trace-aborts-jit-tuning.md) |
 | `GCSatomic` 尾延迟毛刺、`setpause`/`setstepmul` 调参、`collectgarbage("count")` 很小但进程 RSS 居高不下、或切 `LUAJIT_USE_SYSMALLOC`？ | [LJT-13](./13-incremental-tricolor-gc-barriers.md)、[LJT-14](./14-lj-alloc-mmap-memory-arena.md) |
 | `ffi.cdef` 撞 `CTID_MAX = 65536` 报 `table overflow`、按值结构体/位域 ABI 错位、`too many callbacks` 泄漏或 `bad callback` 崩溃？ | [LJT-15](./15-ffi-ctype-cdata-cparser.md)、[LJT-16](./16-ffi-ccall-callbacks-jit-inlining.md) |
-| `ngx.ctx` 在内部重定向后变空、`lua_max_running_timers` 静默丢回调、Cosocket 连接池 `TIME_WAIT` 暴涨或 `socket busy reading`？ | [LJT-17](./17-openresty-worker-vm-lifecycle.md)、[LJT-18](./18-openresty-light-threads-cosocket.md) |
+| `ngx.ctx` 在内部重定向后变空、`lua_max_running_timers` 静默丢回调、Cosocket 连接池 `TIME_WAIT` 激增或 `socket busy reading`？ | [LJT-17](./17-openresty-worker-vm-lifecycle.md)、[LJT-18](./18-openresty-light-threads-cosocket.md) |
 | `shdict:get_keys(0)` 锁死全部 Worker、`no memory` slab 碎片、双键版本竞态锁死 `lrucache`、`ngx.re` 缺 `jo` 致 ReDoS 或 `MAP_JIT` 跨 `fork()` 崩溃？ | [LJT-19](./19-openresty-shdict-lrucache-locks.md)、[LJT-20](./20-openresty-lua-resty-core-ffi.md) |
 | `openresty/luajit2` 比上游多了哪些 API、Kong/APISIX 热路径为何禁用 `pairs()` 并下沉 RadixTree/ATC、线上怎么看 `jit.v`/`jit.p`/eBPF 混合态火焰图与 GDB Core 验尸？ | [LJT-21](./21-openresty-luajit2-extensions-kong-apisix.md)、[LJT-22](./22-jit-v-dump-profile-systemtap-ebpf.md) |
 

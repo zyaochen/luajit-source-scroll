@@ -1,7 +1,7 @@
 {
   "type": "evolution_chain",
   "title": "分配器四代演进：从低2GiB硬墙到GC64自由选型",
-  "subtitle": "每一次突破地址空间或碎片天花板，都重塑了 LuaJIT 与操作系统之间的内存契约",
+  "subtitle": "每一次突破地址空间或碎片上限，都重塑了 LuaJIT 与操作系统之间的内存契约",
   "badge": "演进主线",
   "cols": 4,
   "width": 1280,
